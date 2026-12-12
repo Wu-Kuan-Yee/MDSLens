@@ -74,6 +74,33 @@ fn resp_ok(r: &serde_json::Value) -> bool {
     r.get("code").map_or(false, |c| c.as_str() == Some("20000") || c.as_i64() == Some(20000))
 }
 
+fn require_api_session(response: &serde_json::Value) -> Result<(), String> {
+    let code = response.get("code").map(|value| match value {
+        serde_json::Value::String(text) => text.clone(),
+        other => other.to_string(),
+    }).unwrap_or_default();
+    if matches!(code.as_str(), "21000" | "401" | "403") {
+        return Err("MDSLENS_SIGN_IN_REQUIRED: Your session has expired. Sign in again.".into());
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod session_tests {
+    use super::*;
+
+    #[test]
+    fn application_expiry_codes_preserve_machine_readable_error() {
+        for code in [serde_json::json!(21000), serde_json::json!("21000"),
+                     serde_json::json!(401), serde_json::json!(403)] {
+            let error = require_api_session(&serde_json::json!({"code": code})).unwrap_err();
+            assert!(error.starts_with("MDSLENS_SIGN_IN_REQUIRED:"));
+        }
+        assert!(require_api_session(&serde_json::json!({"code": 20000})).is_ok());
+        assert!(require_api_session(&serde_json::json!({"code": 50000})).is_ok());
+    }
+}
+
 fn http_post_json(url: &str, body: &str, token: Option<&str>) -> Result<serde_json::Value, String> {
     let (host, port, path) = parse_http_url(url)?;
     // Use original host:port as Host header (not localhost if tunneled)
@@ -88,7 +115,9 @@ fn http_post_json(url: &str, body: &str, token: Option<&str>) -> Result<serde_js
         path, host_header, auth, body.len(), body);
     let raw = http_send(&host, port, &req)?;
     let body = decode_chunked(&raw).unwrap_or(raw);
-    serde_json::from_str(&body).map_err(|e| format!("json: {e} — {}", &body[..200.min(body.len())]))
+    let response = serde_json::from_str(&body).map_err(|e| format!("json: {e}"))?;
+    require_api_session(&response)?;
+    Ok(response)
 }
 
 fn http_send(host: &str, port: u16, req: &str) -> Result<String, String> {
@@ -100,6 +129,10 @@ fn http_send(host: &str, port: u16, req: &str) -> Result<String, String> {
     s.set_read_timeout(Some(Duration::from_secs(10))).ok();
     s.write_all(req.as_bytes()).map_err(|e| format!("write: {e}"))?;
     let mut r = String::new(); s.read_to_string(&mut r).map_err(|e| format!("read: {e}"))?;
+    let status = r.lines().next().and_then(|line| line.split_whitespace().nth(1));
+    if matches!(status, Some("401" | "403")) {
+        return Err("MDSLENS_SIGN_IN_REQUIRED: Your session has expired. Sign in again.".into());
+    }
     let body = r.split("\r\n\r\n").nth(1).or_else(|| r.split("\n\n").nth(1)).unwrap_or(&r);
     Ok(body.to_string())
 }

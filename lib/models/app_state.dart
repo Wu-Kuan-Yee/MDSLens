@@ -513,6 +513,17 @@ Future<({String token, bool usedSsh})> _loginToApi(
   }
 }
 
+class ApiSignInRequiredException implements Exception {
+  const ApiSignInRequiredException();
+
+  @override
+  String toString() => 'Your session has expired. Sign in again.';
+}
+
+bool _isSignInRequired(Object error) =>
+    error is ApiSignInRequiredException ||
+    error.toString().contains('MDSLENS_SIGN_IN_REQUIRED');
+
 class EmptyApiResponseException implements Exception {
   const EmptyApiResponseException(this.operation, this.httpStatus);
 
@@ -612,6 +623,9 @@ dynamic decodeLatestShotResponse(
   int? httpStatus,
   bool nativeResponse = false,
 }) {
+  if (httpStatus == 401 || httpStatus == 403) {
+    throw const ApiSignInRequiredException();
+  }
   final trimmed = body.trim();
   if (trimmed.isEmpty) {
     throw EmptyApiResponseException('Latest-shot server', httpStatus);
@@ -632,6 +646,7 @@ dynamic decodeLatestShotResponse(
 
   if (nativeResponse) {
     final error = decoded['error']?.toString().trim() ?? '';
+    if (_isSignInRequired(error)) throw const ApiSignInRequiredException();
     if (error.isNotEmpty) throw error;
     if (decoded['shot'] == null) {
       throw 'Native latest-shot response has no shot.';
@@ -641,6 +656,9 @@ dynamic decodeLatestShotResponse(
 
   if (httpStatus != null && (httpStatus < 200 || httpStatus >= 300)) {
     throw 'Latest-shot request failed with HTTP $httpStatus.';
+  }
+  if (const ['21000', '401', '403'].contains(decoded['code']?.toString())) {
+    throw const ApiSignInRequiredException();
   }
   if (decoded['code'] != '20000' && decoded['code'] != 20000) {
     throw decoded['msg']?.toString() ??
@@ -2093,6 +2111,21 @@ class AppState extends ChangeNotifier {
     setStatus('Logged out');
   }
 
+  void _expireApiSession(String rejectedToken) {
+    if (_disposed || _authToken != rejectedToken || !hasActiveSession) return;
+    _sessionGeneration++;
+    _invalidateFetchForSettingsChange();
+    _authToken = '';
+    _loggedIn = false;
+    _latestKnownShot = '';
+    _shotInfoIp = '';
+    _shotInfoPulse = '';
+    _shotInfoIt = '';
+    _shotInfoTime = '';
+    unawaited(savePreferences());
+    setStatus('Your session has expired. Sign in again.');
+  }
+
   void setStatus(String s) {
     _status = s;
     notifyListeners();
@@ -3448,10 +3481,11 @@ class AppState extends ChangeNotifier {
         _latestKnownShot = latest.toString();
       }
       return latest;
-    } catch (_) {
+    } catch (error) {
       // A failed boundary check must not make navigation unusable. The
       // authoritative waveform request below will report any connectivity
       // problem in the same way as other shot actions.
+      if (_isSignInRequired(error)) _expireApiSession(token);
       return null;
     }
   }
@@ -4613,6 +4647,10 @@ class AppState extends ChangeNotifier {
     try {
       final raw = await _shotInfoFetchWorker(apiUrl, token, shot);
       if (!_isCurrentFetch(generation)) return;
+      if (raw.contains('MDSLENS_SIGN_IN_REQUIRED')) {
+        _expireApiSession(token);
+        return;
+      }
       if (raw.isNotEmpty && !raw.contains('"error"')) {
         final json = jsonDecode(raw);
         if (json is Map) {
@@ -4678,6 +4716,10 @@ class AppState extends ChangeNotifier {
       }
     } catch (e) {
       if (!_isCurrentFetch(generation)) return;
+      if (_isSignInRequired(e)) {
+        _expireApiSession(token);
+        return;
+      }
       recordSshUsage(false);
       _fetching = false;
       _status = 'Shot fetch: $e';
