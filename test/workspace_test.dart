@@ -12,6 +12,35 @@ void main() {
     SharedPreferences.setMockInitialValues({});
   });
 
+  test('switching tabs discards a configuration picker result', () async {
+    final selection = Completer<ConfigOpenSelection?>();
+    final app = AppState(configOpenPicker: () => selection.future);
+    await app.preferencesReady;
+    addTearDown(app.dispose);
+    await app.addWorkspace();
+    app.shotText = '201';
+    app.selectWorkspace(0);
+    final opening = app.openFile();
+    app.selectWorkspace(1);
+    selection.complete(
+        const ConfigOpenSelection(name: 'old.toml', path: '/unused/old.toml'));
+    await opening;
+    expect(app.shotText, '201');
+    expect(app.status, isNot(contains('Open error')));
+  });
+
+  test('restore all settings discards every inactive workspace', () async {
+    final app = AppState();
+    await app.preferencesReady;
+    addTearDown(app.dispose);
+    app.shotText = '200';
+    await app.addWorkspace();
+    await app.restoreAllDefaults();
+    expect(app.workspaceCount, 1);
+    expect(app.activeWorkspaceIndex, 0);
+    expect(app.shotText, isEmpty);
+  });
+
   test('tabs retain independent configurations, views, drafts and selections',
       () async {
     final app = AppState(signalFetchWorker: (_, __, ___) async => '[]');

@@ -124,10 +124,16 @@ class UserDataStore {
         completer.complete(false);
         return;
       }
+      RandomAccessFile? lock;
+      Directory? staging;
       try {
         await _prepareDirectories(root);
+        lock = await File(_join(root.path, 'settings.lock'))
+            .open(mode: FileMode.append);
+        await lock.lock(FileLock.blockingExclusive);
         final file = File(_join(root.path, 'settings.toml'));
-        final temporary = File('${file.path}.tmp');
+        staging = await Directory(_join(root.path, '.settings-')).createTemp();
+        final temporary = File(_join(staging.path, 'settings.toml'));
         await temporary.writeAsString(
           encodeTomlDocument({'formatVersion': 1, ...settings}),
           flush: true,
@@ -137,6 +143,11 @@ class UserDataStore {
         completer.complete(true);
       } catch (_) {
         completer.complete(false);
+      } finally {
+        await lock?.close();
+        if (staging != null && await staging.exists()) {
+          await staging.delete(recursive: true);
+        }
       }
     });
     return completer.future;

@@ -1,6 +1,8 @@
 import 'package:mdslens/i18n/localized_material.dart';
 import 'package:provider/provider.dart';
 import '../models/app_state.dart';
+import '../services/keyboard_shortcuts.dart';
+import '../services/desktop_windows.dart';
 import 'vim_focus.dart';
 
 class WorkspaceTabs extends StatelessWidget {
@@ -10,6 +12,11 @@ class WorkspaceTabs extends StatelessWidget {
   Widget build(BuildContext context) {
     final app = context.watch<AppState>();
     final colors = Theme.of(context).colorScheme;
+    String tooltip(String label, MdsShortcutCommand command) {
+      final shortcut = app.shortcutText(command);
+      return shortcut.isEmpty ? app.tr(label) : '${app.tr(label)} ($shortcut)';
+    }
+
     return Material(
       color: colors.surfaceContainerLow,
       child: Row(children: [
@@ -37,7 +44,8 @@ class WorkspaceTabs extends StatelessWidget {
                     if (app.workspaceCount > 1)
                       IconButton(
                         key: ValueKey('workspace-close-$index'),
-                        tooltip: context.tr('Close tab'),
+                        tooltip: tooltip(
+                            'Close tab', MdsShortcutCommand.closeWorkspace),
                         onPressed: () => app.closeWorkspace(index),
                         icon: const Icon(Icons.close_rounded, size: 18),
                       ),
@@ -48,10 +56,23 @@ class WorkspaceTabs extends StatelessWidget {
         ),
         IconButton(
           key: const ValueKey('workspace-add'),
-          tooltip: context.tr('New tab'),
+          tooltip: tooltip('New tab', MdsShortcutCommand.newWorkspace),
           onPressed: app.addWorkspace,
           icon: const Icon(Icons.add_rounded),
         ),
+        if (DesktopWindows.supported)
+          IconButton(
+            key: const ValueKey('workspace-new-window'),
+            tooltip: tooltip('New window', MdsShortcutCommand.newWindow),
+            onPressed: () async {
+              try {
+                await DesktopWindows.open();
+              } catch (error) {
+                app.setStatus('Could not open window: $error');
+              }
+            },
+            icon: const Icon(Icons.open_in_new_rounded),
+          ),
       ]),
     );
   }

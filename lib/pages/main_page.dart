@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import '../models/app_state.dart';
 import '../services/keyboard_shortcuts.dart';
+import '../services/desktop_windows.dart';
 import '../widgets/configuration_drop_region.dart';
 import '../widgets/dialogs/multi_panel_export.dart';
 import '../widgets/dialogs/keyboard_mode.dart';
@@ -441,6 +442,8 @@ class _MainPageState extends State<MainPage> {
       return false;
     }
     switch (command) {
+      case MdsShortcutCommand.newWindow:
+        return DesktopWindows.supported;
       case MdsShortcutCommand.pointPrevious:
       case MdsShortcutCommand.pointNext:
         return app.interactionMode == 1 && app.crosshairX != null;
@@ -477,6 +480,11 @@ class _MainPageState extends State<MainPage> {
 
   void _triggerShortcut(AppState app, MdsShortcutCommand command) {
     switch (command) {
+      case MdsShortcutCommand.newWindow:
+        unawaited(DesktopWindows.open().catchError((Object error) {
+          if (mounted) app.setStatus('Could not open window: $error');
+        }));
+        break;
       case MdsShortcutCommand.newWorkspace:
         unawaited(app.addWorkspace());
         break;

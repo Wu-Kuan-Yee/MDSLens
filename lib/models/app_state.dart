@@ -723,6 +723,7 @@ class AppState extends ChangeNotifier {
   final List<_WorkspaceState> _workspaces = [_WorkspaceState(0)];
   int _workspaceIndex = 0;
   int _nextWorkspaceId = 1;
+  int _workspaceRevision = 0;
   bool _restoringWorkspace = false;
   int get activeWorkspaceId => _workspaces[_workspaceIndex].id;
   int get activeWorkspaceIndex => _workspaceIndex;
@@ -761,6 +762,7 @@ class AppState extends ChangeNotifier {
     if (_fetching) stopFetch();
     _invalidateFetchForSettingsChange();
     _captureWorkspace();
+    _workspaceRevision++;
     _workspaceIndex = index;
     final state = _workspaces[index];
     _restoringWorkspace = true;
@@ -3200,6 +3202,12 @@ class AppState extends ChangeNotifier {
     await preferencesReady;
     if (_disposed) return;
 
+    _workspaceRevision++;
+    _workspaces
+      ..clear()
+      ..add(_WorkspaceState(_nextWorkspaceId++));
+    _workspaceIndex = 0;
+
     _sessionGeneration++;
     _invalidateFetchForSettingsChange();
     _disconnectSshTunnels();
@@ -3291,11 +3299,15 @@ class AppState extends ChangeNotifier {
     ImportedConfigurationDecisionHandler? importedConfigurationDecision,
     ConfigOpenSelection? selectionOverride,
   }) async {
+    final workspaceRevision = _workspaceRevision;
+    bool isCurrentWorkspace() =>
+        !_disposed && workspaceRevision == _workspaceRevision;
     Directory? temporaryDirectory;
     try {
       _status = 'Choose a .toml or .webscp configuration file...';
       notifyListeners();
       final selection = selectionOverride ?? await _configOpenPicker();
+      if (!isCurrentWorkspace()) return;
       if (selection == null) {
         _status = 'Open cancelled';
         notifyListeners();
@@ -3335,6 +3347,7 @@ class AppState extends ChangeNotifier {
       _status = 'Opening ${selection.name}...';
       notifyListeners();
       final raw = await _configParser(path);
+      if (!isCurrentWorkspace()) return;
       if (raw.isEmpty) {
         _status = 'Empty result from parser';
         notifyListeners();
@@ -3351,6 +3364,7 @@ class AppState extends ChangeNotifier {
         return;
       }
       await _rememberRecentConfiguration(selection);
+      if (!isCurrentWorkspace()) return;
       final legacyMissingShotFixed = !_configurationHasShotFixedMetadata(json);
       final cols = (json['columns'] as List).map((col) {
         return (col as List).map((panel) {
@@ -3371,6 +3385,7 @@ class AppState extends ChangeNotifier {
       final shouldAskAboutMetadata = summary.hasShots || summary.hasSignals;
       if (importedConfigurationDecision != null && shouldAskAboutMetadata) {
         final decision = await importedConfigurationDecision(summary);
+        if (!isCurrentWorkspace()) return;
         preserveImportedShots = decision?.retainShots ?? false;
         _applyImportedConfigurationDecision(
           cols,
@@ -3383,6 +3398,7 @@ class AppState extends ChangeNotifier {
         // decision callback above.
         final useFileShot = fileShot.isNotEmpty &&
             (await importedShotDecision?.call(fileShot) ?? false);
+        if (!isCurrentWorkspace()) return;
         if (useFileShot) {
           _makeConfigurationShotInheritable(cols, fileShot);
           _shotText = fileShot;
@@ -3431,6 +3447,7 @@ class AppState extends ChangeNotifier {
         }
       }
     } catch (e) {
+      if (!isCurrentWorkspace()) return;
       _status = 'Open error: $e';
       notifyListeners();
     } finally {

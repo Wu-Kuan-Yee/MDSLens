@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 enum MdsShortcutCommand {
+  newWindow,
   newWorkspace,
   closeWorkspace,
   nextWorkspace,
@@ -73,14 +74,6 @@ class MdsShortcutDefinition {
 }
 
 const mdsShortcutDefinitions = <MdsShortcutDefinition>[
-  MdsShortcutDefinition(
-      MdsShortcutCommand.newWorkspace, 'new_workspace', 'Tabs', 'New tab'),
-  MdsShortcutDefinition(MdsShortcutCommand.closeWorkspace, 'close_workspace',
-      'Tabs', 'Close tab'),
-  MdsShortcutDefinition(
-      MdsShortcutCommand.nextWorkspace, 'next_workspace', 'Tabs', 'Next tab'),
-  MdsShortcutDefinition(MdsShortcutCommand.previousWorkspace,
-      'previous_workspace', 'Tabs', 'Previous tab'),
   MdsShortcutDefinition(
     MdsShortcutCommand.openFile,
     'open_file',
@@ -393,6 +386,16 @@ const mdsShortcutDefinitions = <MdsShortcutDefinition>[
     'Settings',
     'Toggle Vim Keyboard-Only mode',
   ),
+  MdsShortcutDefinition(
+      MdsShortcutCommand.newWindow, 'new_window', 'Tabs', 'New window'),
+  MdsShortcutDefinition(
+      MdsShortcutCommand.newWorkspace, 'new_workspace', 'Tabs', 'New tab'),
+  MdsShortcutDefinition(MdsShortcutCommand.closeWorkspace, 'close_workspace',
+      'Tabs', 'Close tab'),
+  MdsShortcutDefinition(
+      MdsShortcutCommand.nextWorkspace, 'next_workspace', 'Tabs', 'Next tab'),
+  MdsShortcutDefinition(MdsShortcutCommand.previousWorkspace,
+      'previous_workspace', 'Tabs', 'Previous tab'),
 ];
 
 MdsShortcutDefinition shortcutDefinition(MdsShortcutCommand command) =>
@@ -636,6 +639,8 @@ Map<MdsShortcutCommand, MdsShortcutBinding> defaultMdsShortcutBindings() {
       single(MdsShortcutStroke(key));
 
   return {
+    MdsShortcutCommand.newWindow:
+        MdsShortcutBinding(primary: modifiedSequence(LogicalKeyboardKey.keyN)),
     MdsShortcutCommand.newWorkspace:
         MdsShortcutBinding(primary: modifiedSequence(LogicalKeyboardKey.keyT)),
     MdsShortcutCommand.closeWorkspace: MdsShortcutBinding(
