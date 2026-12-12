@@ -115,14 +115,22 @@ impl MdsConnection {
         if tree.is_empty() || shot.is_empty() {
             return Ok(());
         }
-        if self.current_tree == tree && self.current_shot == shot {
+        if shot.trim().parse::<i32>().is_ok_and(|value| value != 0)
+            && self.current_tree == tree
+            && self.current_shot == shot
+        {
             return Ok(());
         }
 
+        self.current_tree.clear();
+        self.current_shot.clear();
         let expr = format!("TreeOpen(\"{}\", {})", tree, shot);
         let tree_result = protocol::value_for_setup(&mut self.stream, &expr);
         let tree_error = match tree_result {
-            Ok(message) if protocol::message_succeeded(&message) => None,
+            Ok(message) if protocol::message_succeeded(&message) => {
+                validate_open_status(&message)?;
+                None
+            }
             Ok(message) => Some(protocol::message_error(&message)),
             Err(error) => Some(error),
         };
@@ -134,7 +142,9 @@ impl MdsConnection {
             // failed response was a syntactically valid MDSIP packet.
             let fallback = format!("JavaOpen(\"{}\", {})", tree, shot);
             match protocol::value_for_setup(&mut self.stream, &fallback) {
-                Ok(message) if protocol::message_succeeded(&message) => {}
+                Ok(message) if protocol::message_succeeded(&message) => {
+                    validate_open_status(&message)?;
+                }
                 Ok(message) => {
                     return Err(format!(
                         "{}; fallback JavaOpen: {}",
@@ -153,6 +163,17 @@ impl MdsConnection {
     pub fn key(&self) -> String {
         format!("{}:{}", self.host, self.port)
     }
+}
+
+fn validate_open_status(message: &protocol::Message) -> Result<(), String> {
+    if !matches!(message.dtype, 4 | 8) || message.length != 4 || message.body.len() != 4 {
+        return Err("Cannot open tree: invalid scalar status reply".into());
+    }
+    let status = i32::from_be_bytes(message.body[..4].try_into().unwrap());
+    if status & 1 == 0 {
+        return Err(format!("Cannot open tree (status={status})"));
+    }
+    Ok(())
 }
 
 /// Thread-local connection pool.
@@ -384,6 +405,61 @@ pub fn ensure_reusable_connections(host: &str, port: u16, target: usize) {
 mod tests {
     use super::*;
     use std::sync::mpsc;
+
+    #[test]
+    fn open_status_requires_a_successful_integer_scalar() {
+        let mut reply = protocol::Message {
+            status: 1,
+            length: 4,
+            dtype: 8,
+            body: 1i32.to_be_bytes().to_vec(),
+        };
+        assert!(validate_open_status(&reply).is_ok());
+        reply.body = 2i32.to_be_bytes().to_vec();
+        assert!(validate_open_status(&reply).is_err());
+        reply.body = 1i32.to_be_bytes().to_vec();
+        reply.dtype = 14;
+        assert!(validate_open_status(&reply).is_err());
+    }
+
+    #[test]
+    fn current_shot_reopens_and_failed_open_discards_previous_tree() {
+        use std::io::{Read, Write};
+        use std::net::TcpListener;
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let stream = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+        let server = std::thread::spawn(move || {
+            let (mut socket, _) = listener.accept().unwrap();
+            for (expected, status) in [
+                ("TreeOpen(\"east\", 0)", 1i32),
+                ("TreeOpen(\"east\", 0)", 1),
+                ("TreeOpen(\"missing\", 4)", 2),
+            ] {
+                let mut header = [0u8; 48];
+                socket.read_exact(&mut header).unwrap();
+                let size = i32::from_be_bytes(header[..4].try_into().unwrap()) as usize;
+                let mut body = vec![0; size - 48];
+                socket.read_exact(&mut body).unwrap();
+                assert_eq!(String::from_utf8(body).unwrap(), expected);
+                let mut reply = protocol::message(8, 1, 0, header[12], &status.to_be_bytes());
+                reply[4..8].copy_from_slice(&1i32.to_be_bytes());
+                socket.write_all(&reply).unwrap();
+            }
+        });
+        let mut connection = MdsConnection {
+            stream,
+            host: "127.0.0.1".into(),
+            port: 8000,
+            current_tree: "east".into(),
+            current_shot: "0".into(),
+        };
+        connection.open_tree("east", "0").unwrap();
+        connection.open_tree("east", "0").unwrap();
+        assert!(connection.open_tree("missing", "4").is_err());
+        assert!(connection.current_tree.is_empty());
+        assert!(connection.current_shot.is_empty());
+        server.join().unwrap();
+    }
 
     #[test]
     fn connection_setup_limit_is_enforced_per_server() {
