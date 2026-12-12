@@ -698,7 +698,129 @@ class PanelShortcutRequest {
   final int id;
 }
 
+class _WorkspaceState {
+  _WorkspaceState(this.id);
+  final int id;
+  List<List<Map<String, dynamic>>> columns = [];
+  List<PlotData> plots = [];
+  String shot = '', displayedShot = '', status = 'Ready';
+  TextEditingValue shotEdit = TextEditingValue.empty;
+  String? pendingShot;
+  bool preserveShots = false, pointLocked = false;
+  int dataMode = 0, interactionMode = 0, selectedCol = -1, selectedRow = -1;
+  int? maximized;
+  List<String> summary = ['', '', '', ''];
+  CrosshairSnapshot? crosshair;
+  List<double?> sharedRanges = [null, null, null, null];
+  String get title =>
+      displayedShot.isNotEmpty ? displayedShot : (shot.isEmpty ? 'init' : shot);
+}
+
 class AppState extends ChangeNotifier {
+  // Only the selected workspace participates in the native fetch scheduler.
+  // Switching cancels its request before swapping state; generation checks
+  // reject late completions without duplicating credentials or SSH managers.
+  final List<_WorkspaceState> _workspaces = [_WorkspaceState(0)];
+  int _workspaceIndex = 0;
+  int _nextWorkspaceId = 1;
+  bool _restoringWorkspace = false;
+  int get activeWorkspaceId => _workspaces[_workspaceIndex].id;
+  int get activeWorkspaceIndex => _workspaceIndex;
+  int get workspaceCount => _workspaces.length;
+  String workspaceTitle(int index) => index == _workspaceIndex
+      ? (_displayedShot.isNotEmpty
+          ? _displayedShot
+          : (_shotText.isEmpty ? 'init' : _shotText))
+      : _workspaces[index].title;
+
+  void _captureWorkspace() {
+    final state = _workspaces[_workspaceIndex];
+    state.columns = _columns;
+    state.plots = List.of(_plots);
+    state.shot = _shotText;
+    state.shotEdit = _shotCtrl.value;
+    state.displayedShot = _displayedShot;
+    state.pendingShot = _pendingImportedShot;
+    state.preserveShots = _pendingImportedPreserveShots;
+    state.dataMode = _dataMode;
+    state.interactionMode = _interactionMode;
+    state.selectedCol = selectedCol;
+    state.selectedRow = selectedRow;
+    state.maximized = _maximizedPlot;
+    state.status = _status;
+    state.summary = [_shotInfoIp, _shotInfoPulse, _shotInfoIt, _shotInfoTime];
+    state.crosshair = crosshairChanges.value;
+    state.pointLocked = _pointLocked;
+    state.sharedRanges = [sharedXMin, sharedXMax, sharedYMin, sharedYMax];
+  }
+
+  void selectWorkspace(int index) {
+    if (index < 0 || index >= _workspaces.length || index == _workspaceIndex) {
+      return;
+    }
+    if (_fetching) stopFetch();
+    _invalidateFetchForSettingsChange();
+    _captureWorkspace();
+    _workspaceIndex = index;
+    final state = _workspaces[index];
+    _restoringWorkspace = true;
+    _columns = state.columns;
+    _plots
+      ..clear()
+      ..addAll(state.plots);
+    _shotText = state.shot;
+    _shotCtrl.value = state.shotEdit;
+    _displayedShot = state.displayedShot;
+    _pendingImportedShot = state.pendingShot;
+    _pendingImportedPreserveShots = state.preserveShots;
+    _dataMode = state.dataMode;
+    _interactionMode = state.interactionMode;
+    selectedCol = state.selectedCol;
+    selectedRow = state.selectedRow;
+    _maximizedPlot = state.maximized;
+    _status = state.status;
+    _shotInfoIp = state.summary[0];
+    _shotInfoPulse = state.summary[1];
+    _shotInfoIt = state.summary[2];
+    _shotInfoTime = state.summary[3];
+    _pointLocked = state.pointLocked;
+    sharedXMin = state.sharedRanges[0];
+    sharedXMax = state.sharedRanges[1];
+    sharedYMin = state.sharedRanges[2];
+    sharedYMax = state.sharedRanges[3];
+    clearCrosshair();
+    if (state.crosshair case final snapshot?) {
+      setCrosshair(snapshot.x,
+          sourcePlot: snapshot.sourcePlot, sourceSeries: snapshot.sourceSeries);
+    }
+    _restoringWorkspace = false;
+    _markPlotLayoutChanged();
+    _markPlotVisualChanged();
+    notifyListeners();
+    unawaited(savePreferences());
+  }
+
+  Future<void> addWorkspace() async {
+    await preferencesReady;
+    if (_disposed) return;
+    final state = _WorkspaceState(_nextWorkspaceId++);
+    _workspaces.add(state);
+    selectWorkspace(_workspaces.length - 1);
+    loadDefaultConfig();
+    notifyListeners();
+    if (hasActiveSession) await fetchLatestShot();
+  }
+
+  void closeWorkspace(int index) {
+    if (index < 0 || index >= _workspaces.length || _workspaces.length == 1) {
+      return;
+    }
+    if (index == _workspaceIndex) selectWorkspace(index == 0 ? 1 : index - 1);
+    _workspaces.removeAt(index);
+    if (index < _workspaceIndex) _workspaceIndex--;
+    notifyListeners();
+  }
+
   static const int defaultShotHistoryLimit = 50;
   static const int maximumShotHistoryLimit = 10000;
   static const int maximumRecentConfigurations = 12;
@@ -1089,6 +1211,7 @@ class AppState extends ChangeNotifier {
               dialogTitle: tr('Save MDSLens configuration'),
             );
     _shotCtrl.addListener(() {
+      if (_restoringWorkspace) return;
       if (_shotCtrl.text != _shotText) {
         _invalidateFetchForSettingsChange();
         _pendingImportedShot = null;

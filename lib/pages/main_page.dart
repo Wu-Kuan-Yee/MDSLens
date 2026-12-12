@@ -11,6 +11,7 @@ import '../widgets/dialogs/keyboard_mode.dart';
 import '../widgets/dialogs/keyboard_settings_palette.dart';
 import '../widgets/dialogs/vim_command_palette.dart';
 import '../widgets/toolbar.dart';
+import '../widgets/workspace_tabs.dart';
 import '../widgets/plot_grid.dart';
 import '../widgets/plot_panel.dart';
 import '../widgets/vim_focus.dart';
@@ -103,6 +104,11 @@ class _MainPageState extends State<MainPage> {
                 child: Column(
                   children: [
                     const VimPageScope(
+                      pageId: 'workspace-tabs',
+                      parentPageId: 'root',
+                      child: WorkspaceTabs(),
+                    ),
+                    const VimPageScope(
                       pageId: 'toolbar',
                       parentPageId: 'root',
                       child: ResponsiveToolbar(),
@@ -119,10 +125,12 @@ class _MainPageState extends State<MainPage> {
                                   textAlign: TextAlign.center,
                                 ),
                               )
-                            : const VimPageScope(
+                            : VimPageScope(
                                 pageId: 'plot/grid',
                                 parentPageId: 'root',
-                                child: PlotGrid(),
+                                child: PlotGrid(
+                                    key: ValueKey(
+                                        'workspace-plots-${app.activeWorkspaceId}')),
                               ),
                       ),
                     ),
@@ -469,6 +477,21 @@ class _MainPageState extends State<MainPage> {
 
   void _triggerShortcut(AppState app, MdsShortcutCommand command) {
     switch (command) {
+      case MdsShortcutCommand.newWorkspace:
+        unawaited(app.addWorkspace());
+        break;
+      case MdsShortcutCommand.closeWorkspace:
+        app.closeWorkspace(app.activeWorkspaceIndex);
+        break;
+      case MdsShortcutCommand.nextWorkspace:
+        app.selectWorkspace(
+            (app.activeWorkspaceIndex + 1) % app.workspaceCount);
+        break;
+      case MdsShortcutCommand.previousWorkspace:
+        app.selectWorkspace(
+            (app.activeWorkspaceIndex - 1 + app.workspaceCount) %
+                app.workspaceCount);
+        break;
       case MdsShortcutCommand.openFile:
         unawaited(
           const ToolbarWidget().openConfigurationShortcut(context, app),

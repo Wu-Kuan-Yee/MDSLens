@@ -5,6 +5,10 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 enum MdsShortcutCommand {
+  newWorkspace,
+  closeWorkspace,
+  nextWorkspace,
+  previousWorkspace,
   openFile,
   openRecentFiles,
   openWebMenu,
@@ -69,6 +73,14 @@ class MdsShortcutDefinition {
 }
 
 const mdsShortcutDefinitions = <MdsShortcutDefinition>[
+  MdsShortcutDefinition(
+      MdsShortcutCommand.newWorkspace, 'new_workspace', 'Tabs', 'New tab'),
+  MdsShortcutDefinition(MdsShortcutCommand.closeWorkspace, 'close_workspace',
+      'Tabs', 'Close tab'),
+  MdsShortcutDefinition(
+      MdsShortcutCommand.nextWorkspace, 'next_workspace', 'Tabs', 'Next tab'),
+  MdsShortcutDefinition(MdsShortcutCommand.previousWorkspace,
+      'previous_workspace', 'Tabs', 'Previous tab'),
   MdsShortcutDefinition(
     MdsShortcutCommand.openFile,
     'open_file',
@@ -624,6 +636,16 @@ Map<MdsShortcutCommand, MdsShortcutBinding> defaultMdsShortcutBindings() {
       single(MdsShortcutStroke(key));
 
   return {
+    MdsShortcutCommand.newWorkspace:
+        MdsShortcutBinding(primary: modifiedSequence(LogicalKeyboardKey.keyT)),
+    MdsShortcutCommand.closeWorkspace: MdsShortcutBinding(
+        primary: chord(LogicalKeyboardKey.keyG, LogicalKeyboardKey.keyQ)),
+    MdsShortcutCommand.nextWorkspace: MdsShortcutBinding(
+        primary: single(
+            const MdsShortcutStroke(LogicalKeyboardKey.tab, control: true))),
+    MdsShortcutCommand.previousWorkspace: MdsShortcutBinding(
+        primary: single(const MdsShortcutStroke(LogicalKeyboardKey.tab,
+            control: true, shift: true))),
     MdsShortcutCommand.openFile: MdsShortcutBinding(
       primary: modifiedSequence(LogicalKeyboardKey.keyO),
     ),
