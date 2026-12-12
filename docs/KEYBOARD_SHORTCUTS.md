@@ -8,6 +8,22 @@ and stylus controls are unchanged.
 
 ## Keyboard mode and Vim mode
 
+### Tabs and windows
+
+New tab defaults to **Ctrl+T** (**Command+T** on macOS), and new desktop window
+to **Ctrl+N** (**Command+N**). **Ctrl+Tab** and **Ctrl+Shift+Tab** select the next
+and previous tab on all desktop platforms. Close tab is **Ctrl+G, Q**
+(**Command+G, Q** on macOS); Ctrl/Command+W remains the internal-web-pages
+shortcut. All these bindings can be customized and appear in the Vim command
+palette. Focused tab buttons also activate with Enter in Vim mode.
+
+Closing the last tab closes a desktop window through the normal application
+exit path, including cancellation of native requests. Mobile and Web retain
+their last tab. Only the selected tab loads data: switching away cancels its
+load, and Refresh resumes loading when that tab is selected again.
+
+### Navigation
+
 **Settings > Keyboard mode** opens a dedicated mode panel. Standard shortcuts
 remain the default; **Vim keyboard-only** is opt-in and keeps all ordinary
 shortcuts while adding a complete keyboard-first workspace.

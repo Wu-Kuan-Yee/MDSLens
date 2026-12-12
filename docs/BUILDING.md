@@ -343,6 +343,22 @@ Keychain. If a Linux desktop has no usable Secret Service provider, credentials
 are kept only for the current process and must be entered again; they are never
 written to a plaintext fallback.
 
+On macOS, startup reads do not open Keychain authorization dialogs. If access
+is denied (for example after replacing an unsigned application), the account
+and SSH dialogs offer **Unlock saved credentials**. Only that explicit action
+permits an interactive Keychain read. Denied reads do not erase or overwrite
+the saved secret during unrelated preference saves. Logout, disabling saved
+login credentials, and Restore All Settings remain explicit deletion actions.
+
+Desktop windows are separate application processes. Tabs in one window share
+its active login and SSH managers; separate windows have independent in-memory
+sessions and network lifetimes, use the same protected credential vault and
+settings directory, and do not broadcast live preference changes. The last
+settings write wins. Settings documents are serialized under an OS file lock
+and replaced atomically, avoiding partial documents during concurrent writes.
+Only the active workspace is restored at the next launch; save each tab's
+configuration if it needs to be retained independently.
+
 ## Verification
 
 ```sh

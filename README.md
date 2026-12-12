@@ -19,6 +19,10 @@ The project website is available at
   highlighted valid drop target and confirmation before the layout changes.
 - Log in directly or through an SSH tunnel, obtain the latest shot, and load
   multiple panels without blocking the interface.
+- Keep independent waveform configurations, shots, rates, views and Point
+  selections in tabs. Desktop builds can also open independent windows.
+  Tabs in a window share its login and SSH services; switching tabs cancels
+  outdated loads rather than letting them overwrite another workspace.
 - Thin, Medium, and Full data modes, including the 0.1 ms EAST Thin path and
   full-resolution detail when zooming.
 - Zoom/Move and synchronized Point modes for mouse, touch, trackpad, and stylus.

@@ -5,6 +5,16 @@ nativeName = 'Català'
 baseLocale = 'en'
 
 [messages]
+'New tab' = 'Pestanya nova'
+'Close tab' = 'Tanca la pestanya'
+'New window' = 'Finestra nova'
+'Next tab' = 'Pestanya següent'
+'Previous tab' = 'Pestanya anterior'
+'Tabs' = 'Pestanyes'
+'Unlock saved credentials' = 'Desbloca les credencials desades'
+'Saved credentials require Keychain authorization.' = 'Les credencials desades requereixen autorització del Clauer.'
+'Your session has expired. Sign in again.' = 'La sessió ha caducat. Torneu a iniciar-la.'
+'Could not open window: {value1}' = 'No s’ha pogut obrir la finestra: {value1}'
 A = 'A'
 'A single-file destination received {value1} files' = 'Un destí de fitxer únic ha rebut {value1} fitxers'
 'API URL' = "URL d'API"

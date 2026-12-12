@@ -5,6 +5,16 @@ nativeName = 'Türkçe'
 baseLocale = 'en'
 
 [messages]
+'New tab' = 'Yeni sekme'
+'Close tab' = 'Sekmeyi kapat'
+'New window' = 'Yeni pencere'
+'Next tab' = 'Sonraki sekme'
+'Previous tab' = 'Önceki sekme'
+'Tabs' = 'Sekmeler'
+'Unlock saved credentials' = 'Kayıtlı kimlik bilgilerinin kilidini aç'
+'Saved credentials require Keychain authorization.' = 'Kayıtlı kimlik bilgileri Anahtar Zinciri yetkisi gerektirir.'
+'Your session has expired. Sign in again.' = 'Oturumunuzun süresi doldu. Yeniden giriş yapın.'
+'Could not open window: {value1}' = 'Pencere açılamadı: {value1}'
 A = 'A'
 'A single-file destination received {value1} files' = 'Bir dosya hedefi {value1} dosyayı aldı'
 'API URL' = "API URL'si"
