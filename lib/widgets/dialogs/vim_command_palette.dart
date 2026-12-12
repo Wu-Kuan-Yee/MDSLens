@@ -57,6 +57,9 @@ class _VimCommandPaletteState extends State<VimCommandPalette> {
     )
         .where((definition) {
       if (query.isEmpty) return true;
+      if (query == 'q' || query == ':q') {
+        return definition.command == MdsShortcutCommand.closeWorkspace;
+      }
       final haystack =
           '${definition.label} ${definition.id} ${definition.category}'
               .toLowerCase();

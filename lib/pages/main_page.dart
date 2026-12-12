@@ -224,6 +224,16 @@ class _MainPageState extends State<MainPage> {
     if (app.vimMode && _handleVimWorkspaceKey(event, stroke, app)) {
       return true;
     }
+    if ((event is KeyDownEvent || event is KeyRepeatEvent) &&
+        (stroke.control || stroke.meta) &&
+        !stroke.alt &&
+        !stroke.shift) {
+      final tab = fixedPointSeriesOrdinal(MdsShortcutStroke(stroke.key));
+      if (tab != null && tab < app.workspaceCount) {
+        if (event is KeyDownEvent) app.selectWorkspace(tab);
+        return true;
+      }
+    }
     final fixedPointSeries = fixedPointSeriesOrdinal(stroke);
     if (fixedPointSeries != null &&
         !_editingText() &&
@@ -273,6 +283,7 @@ class _MainPageState extends State<MainPage> {
       return true;
     }
     if (handleVimPageEntryKey(focusedContext, event)) return true;
+    if (handleVimLineEdgeKey(focusedContext, event)) return true;
     if (handleVimLayoutNavigationKey(focusedContext, event)) return true;
     if (handleVimPlotNavigationKey(focusedContext, event)) return true;
     final key = stroke.key;
@@ -341,7 +352,9 @@ class _MainPageState extends State<MainPage> {
         LogicalKeyboardKey.keyL => TraversalDirection.right,
         _ => null,
       };
-      if (direction != null && moveVimFocus(context, direction)) return true;
+      if (direction != null && moveVimFocus(context, direction, event: event)) {
+        return true;
+      }
     }
 
     if (key == LogicalKeyboardKey.keyH) {
@@ -495,6 +508,9 @@ class _MainPageState extends State<MainPage> {
         break;
       case MdsShortcutCommand.closeWorkspace:
         app.closeWorkspace(app.activeWorkspaceIndex);
+        break;
+      case MdsShortcutCommand.duplicateWorkspace:
+        app.duplicateWorkspace();
         break;
       case MdsShortcutCommand.nextWorkspace:
         app.selectWorkspace(

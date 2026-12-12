@@ -7,6 +7,7 @@ import 'package:flutter/widgets.dart';
 enum MdsShortcutCommand {
   newWindow,
   newWorkspace,
+  duplicateWorkspace,
   closeWorkspace,
   nextWorkspace,
   previousWorkspace,
@@ -390,6 +391,8 @@ const mdsShortcutDefinitions = <MdsShortcutDefinition>[
       MdsShortcutCommand.newWindow, 'new_window', 'Tabs', 'New window'),
   MdsShortcutDefinition(
       MdsShortcutCommand.newWorkspace, 'new_workspace', 'Tabs', 'New tab'),
+  MdsShortcutDefinition(MdsShortcutCommand.duplicateWorkspace,
+      'duplicate_workspace', 'Tabs', 'Duplicate tab configuration'),
   MdsShortcutDefinition(MdsShortcutCommand.closeWorkspace, 'close_workspace',
       'Tabs', 'Close tab'),
   MdsShortcutDefinition(
@@ -643,6 +646,8 @@ Map<MdsShortcutCommand, MdsShortcutBinding> defaultMdsShortcutBindings() {
         MdsShortcutBinding(primary: modifiedSequence(LogicalKeyboardKey.keyN)),
     MdsShortcutCommand.newWorkspace:
         MdsShortcutBinding(primary: modifiedSequence(LogicalKeyboardKey.keyT)),
+    MdsShortcutCommand.duplicateWorkspace: MdsShortcutBinding(
+        primary: modifiedSequence(LogicalKeyboardKey.keyT, shift: true)),
     MdsShortcutCommand.closeWorkspace: MdsShortcutBinding(
         primary: chord(LogicalKeyboardKey.keyG, LogicalKeyboardKey.keyQ)),
     MdsShortcutCommand.nextWorkspace: MdsShortcutBinding(

@@ -731,7 +731,7 @@ void main() {
     expect(app.shotCtrl.text, 'vim-committed');
   });
 
-  testWidgets('Vim gg starts at Open configuration', (tester) async {
+  testWidgets('Vim gg starts at the first workspace tab', (tester) async {
     final app = AppState();
     await app.preferencesReady;
     addTearDown(app.dispose);
@@ -749,10 +749,7 @@ void main() {
     await tester.sendKeyEvent(LogicalKeyboardKey.keyG);
     await tester.sendKeyEvent(LogicalKeyboardKey.keyG);
     await tester.pump();
-    final tooltip = FocusManager.instance.primaryFocus?.context
-        ?.findAncestorWidgetOfExactType<Tooltip>()
-        ?.message;
-    expect(tooltip, startsWith('Open configuration'));
+    expect(FocusManager.instance.primaryFocus?.debugLabel, 'workspace-tab-0');
   });
 
   testWidgets('Vim gg order is independent of the active language',
@@ -777,10 +774,7 @@ void main() {
     await tester.sendKeyEvent(LogicalKeyboardKey.keyG);
     await tester.pump();
 
-    final tooltip = FocusManager.instance.primaryFocus?.context
-        ?.findAncestorWidgetOfExactType<Tooltip>()
-        ?.message;
-    expect(tooltip, startsWith('打开配置'));
+    expect(FocusManager.instance.primaryFocus?.debugLabel, 'workspace-tab-0');
   });
 
   testWidgets('Vim Enter activates a toolbar control only once',
@@ -808,11 +802,11 @@ void main() {
     await tester.sendKeyEvent(LogicalKeyboardKey.keyG);
     await tester.sendKeyEvent(LogicalKeyboardKey.keyG);
     await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyJ);
+    await tester.pump();
     expect(
-      FocusManager.instance.primaryFocus?.context
-          ?.findAncestorWidgetOfExactType<Tooltip>()
-          ?.message,
-      startsWith('Open configuration'),
+      VimCellIdentity.maybeOf(FocusManager.instance.primaryFocus!.context!)?.id,
+      'toolbar/open-configuration',
     );
 
     await tester.sendKeyEvent(LogicalKeyboardKey.enter);

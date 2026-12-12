@@ -60,6 +60,7 @@ class VimInputState extends ChangeNotifier {
   bool _commitTextOnEscape = false;
   KeyEvent? _lastHierarchyEscapeEvent;
   KeyEvent? _lastActivationEvent;
+  KeyEvent? _lastNavigationEvent;
 
   VimInputMode get mode => _mode;
   VimVisualMode get visualMode => _visualMode;
@@ -100,6 +101,12 @@ class VimInputState extends ChangeNotifier {
 
   bool wasVimActivationClaimed(KeyEvent event) =>
       identical(_lastActivationEvent, event);
+
+  bool claimNavigation(KeyEvent event) {
+    if (identical(_lastNavigationEvent, event)) return false;
+    _lastNavigationEvent = event;
+    return true;
+  }
 
   /// Some transient Vim editors (the command line in particular) use the
   /// normal Vim convention that Escape leaves Insert mode while retaining
@@ -454,17 +461,20 @@ class VimActivatable extends InheritedWidget {
   const VimActivatable({
     super.key,
     required this.onActivate,
+    this.onSpace,
     required super.child,
   });
 
   final VoidCallback onActivate;
+  final VoidCallback? onSpace;
 
   static VimActivatable? maybeOf(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<VimActivatable>();
 
   @override
   bool updateShouldNotify(VimActivatable oldWidget) =>
-      !identical(onActivate, oldWidget.onActivate);
+      !identical(onActivate, oldWidget.onActivate) ||
+      !identical(onSpace, oldWidget.onSpace);
 }
 
 /// Stable, language-independent identity for a character in a Vim page.
@@ -1009,22 +1019,7 @@ class _VimFocusHostState extends State<VimFocusHost>
     if (enterVimLayoutColumnPage(focusContext ?? context, event)) return true;
     if (enterVimPlotEditing(focusContext ?? context, event)) return true;
     if (handleVimPageEntryKey(focusContext ?? context, event)) return true;
-    final hasLineEdgeModifier = !HardwareKeyboard.instance.isControlPressed &&
-        !HardwareKeyboard.instance.isAltPressed &&
-        !HardwareKeyboard.instance.isMetaPressed;
-    if (hasLineEdgeModifier &&
-        (event.logicalKey == LogicalKeyboardKey.caret ||
-            event.logicalKey == LogicalKeyboardKey.dollar ||
-            (HardwareKeyboard.instance.isShiftPressed &&
-                (event.logicalKey == LogicalKeyboardKey.digit6 ||
-                    event.logicalKey == LogicalKeyboardKey.digit4)))) {
-      final lineEnd = event.logicalKey == LogicalKeyboardKey.dollar ||
-          (HardwareKeyboard.instance.isShiftPressed &&
-              event.logicalKey == LogicalKeyboardKey.digit4);
-      if (moveVimLineEdge(focusContext ?? context, last: lineEnd)) {
-        return true;
-      }
-    }
+    if (handleVimLineEdgeKey(focusContext ?? context, event)) return true;
     if (handleVimLayoutNavigationKey(focusContext ?? context, event)) {
       return true;
     }
@@ -1090,7 +1085,7 @@ class _VimFocusHostState extends State<VimFocusHost>
         HardwareKeyboard.instance.isShiftPressed) {
       return false;
     }
-    return moveVimFocus(context, direction);
+    return moveVimFocus(focusContext ?? context, direction, event: event);
   }
 
   @override
@@ -1211,7 +1206,11 @@ class _VimFocusHostState extends State<VimFocusHost>
       rawRect,
     );
     if (rect == null || rect.width <= 0 || rect.height <= 0) return null;
-    return rect;
+    // The ring is inflated around its target. Edge-to-edge columns can place
+    // that inflation outside the window even when no Scrollable clips it.
+    final visible =
+        rect.intersect((Offset.zero & hostRenderObject.size).deflate(1));
+    return visible.isEmpty ? null : visible;
   }
 }
 
@@ -1960,7 +1959,14 @@ bool handleVimPageEntryKey(BuildContext context, KeyEvent event) {
     final activatable = _vimActivatableForFocus(currentContext);
     if (activatable != null) {
       if (!_claimVimActivation(context, event)) return true;
-      activatable.onActivate();
+      if (key == LogicalKeyboardKey.space &&
+          event is KeyRepeatEvent &&
+          activatable.onSpace != null) {
+        return true;
+      }
+      (key == LogicalKeyboardKey.space
+          ? activatable.onSpace ?? activatable.onActivate
+          : activatable.onActivate)();
       scheduleVimFocusVisualRefresh();
       return true;
     }
@@ -2924,6 +2930,9 @@ bool handleVimPlotNavigationKey(BuildContext context, KeyEvent event) {
   }
   final direction = _vimDirectionForKey(event.logicalKey);
   if (direction == null) return false;
+  if (VimInputModeScope.maybeOf(context)?.claimNavigation(event) == false) {
+    return true;
+  }
   // A boundary is still a handled Vim motion.  Consuming it prevents the
   // generic geometric traversal fallback from jumping out of the waveform
   // document into an unrelated toolbar control.
@@ -3129,7 +3138,7 @@ bool _moveVimPlotRootFocus(
 
   final semanticTargets = <String, _VimFocusTarget>{};
   final rows = <List<VimPageCell>>[];
-  for (final row in rootPage.rows) {
+  for (final row in _vimWorkspaceRows(page)) {
     final semanticRow = <VimPageCell>[];
     for (final target in row) {
       final id = _vimFocusTargetId(target);
@@ -3216,6 +3225,10 @@ List<_VimFocusTarget> _layoutTargets(
 
 int _vimRootControlRank(_VimFocusTarget target) {
   final context = target.node.context;
+  if (context != null &&
+      VimPageScope.maybeOf(context)?.pageId == 'workspace-tabs') {
+    return -100;
+  }
   return switch (
       context == null ? null : VimCellIdentity.maybeOf(context)?.id) {
     'toolbar/open-configuration' => 0,
@@ -3230,27 +3243,46 @@ int _vimRootControlRank(_VimFocusTarget target) {
 /// The toolbar is a child page of the root page and its visual rows reflow at
 /// different widths.  Geometry alone therefore makes `gg` unstable: on a
 /// compact window Settings or Recent configurations can appear above Open
-/// configuration.  Keep the file actions' logical order ahead of the other
-/// toolbar controls, then retain visual ordering for the rest.
+/// configuration. Keep the tab strip first, then the file actions ahead of
+/// other toolbar controls, retaining visual order within each group.
 List<_VimFocusTarget> _vimRootControls(_VimFocusPage page) {
   final allControls = page.targets
       .where((target) => target.plot == null && target.layout == null)
       .toList();
-  final toolbarControls = allControls.where((target) {
+  final rootControls = allControls.where((target) {
     final targetContext = target.node.context;
     return targetContext != null &&
-        VimPageScope.maybeOf(targetContext)?.pageId == 'toolbar';
+        const ['workspace-tabs', 'toolbar']
+            .contains(VimPageScope.maybeOf(targetContext)?.pageId);
   }).toList();
-  final controls = toolbarControls.isEmpty ? allControls : toolbarControls;
+  final controls = rootControls.isEmpty ? allControls : rootControls;
   controls.sort((a, b) {
     final bySemanticRank = _vimRootControlRank(a).compareTo(
       _vimRootControlRank(b),
     );
     if (bySemanticRank != 0) return bySemanticRank;
+    if (_vimRootControlRank(a) == -100) {
+      // The tab strip is one logical row even when icon and text buttons
+      // have slightly different heights and vertical padding.
+      return a.rect.left.compareTo(b.rect.left);
+    }
     final byY = a.rect.top.compareTo(b.rect.top);
     return byY != 0 ? byY : a.rect.left.compareTo(b.rect.left);
   });
   return controls;
+}
+
+List<List<_VimFocusTarget>> _vimWorkspaceRows(_VimFocusPage page) {
+  final controls = _vimRootControls(page);
+  final tabs =
+      controls.where((target) => _vimRootControlRank(target) == -100).toList();
+  return [
+    if (tabs.isNotEmpty) tabs,
+    ..._VimFocusPage(
+            controls.where((target) => !tabs.contains(target)).toList())
+        .rows,
+    if (_plotColumnTargets(page).isNotEmpty) _plotColumnTargets(page),
+  ];
 }
 
 bool handleVimLayoutNavigationKey(BuildContext context, KeyEvent event) {
@@ -3647,8 +3679,10 @@ bool _moveVimPlotPageEdge(
   final input = VimInputModeScope.maybeOf(context);
   final focusContext = FocusManager.instance.primaryFocus?.context ?? context;
   final pageId = VimPageScope.maybeOf(focusContext)?.pageId;
-  final rootWorkspace =
-      pageId == 'root' || pageId == 'toolbar' || pageId == 'plot/grid';
+  final rootWorkspace = pageId == 'root' ||
+      pageId == 'workspace-tabs' ||
+      pageId == 'toolbar' ||
+      pageId == 'plot/grid';
   _VimFocusTarget? firstColumnTarget() {
     final firstColumn = _plotColumns(page).firstOrNull;
     if (firstColumn == null) return null;
@@ -3664,9 +3698,8 @@ bool _moveVimPlotPageEdge(
   }
 
   if (current == null) {
-    // The root toolbar is the first child page of the application page. Start
-    // at its first semantic control instead of letting the responsive row
-    // geometry choose Settings/Recent configurations ahead of Open.
+    // The tab strip precedes the toolbar in the root page. Semantic ordering
+    // keeps the first tab stable regardless of responsive toolbar wrapping.
     if (last && rootWorkspace && selectRootLastColumn()) return true;
     final rootControls = _vimRootControls(page);
     final rootTarget =
@@ -3807,11 +3840,40 @@ List<List<_VimFocusTarget>> _layoutRootRows(_VimFocusPage page) {
 /// line. `^` and `$` therefore behave like their text-editor counterparts on
 /// every route, including dialogs whose action buttons are laid out in a
 /// separate bottom row.
+bool handleVimLineEdgeKey(BuildContext context, KeyEvent event) {
+  if (event is! KeyDownEvent && event is! KeyRepeatEvent) return false;
+  final keyboard = HardwareKeyboard.instance;
+  if (keyboard.isControlPressed ||
+      keyboard.isAltPressed ||
+      keyboard.isMetaPressed) {
+    return false;
+  }
+  final key = event.logicalKey;
+  final last = key == LogicalKeyboardKey.dollar ||
+      (keyboard.isShiftPressed && key == LogicalKeyboardKey.digit4);
+  final first = key == LogicalKeyboardKey.caret ||
+      (keyboard.isShiftPressed && key == LogicalKeyboardKey.digit6) ||
+      (!keyboard.isShiftPressed && key == LogicalKeyboardKey.digit0);
+  return (first || last) && moveVimLineEdge(context, last: last);
+}
+
 bool moveVimLineEdge(BuildContext context, {required bool last}) {
   if (vimEditingText()) return false;
   final page = _vimFocusPage(context);
   final current = FocusManager.instance.primaryFocus;
   if (page == null || current == null) return false;
+  final plot = _currentVimPlotTarget(page, current);
+  if (plot != null) {
+    if (VimInputModeScope.maybeOf(context)?.plotSelectionLevel ==
+        VimPlotSelectionLevel.column) {
+      final columns = _plotColumnTargets(page);
+      if (columns.isEmpty) return false;
+      _requestVimFocus(last ? columns.last : columns.first);
+    }
+    // An entered Column is a one-character-wide page: its Panel rows have
+    // no horizontal siblings. Do not leak an edge motion to other Columns.
+    return true;
+  }
   final currentRect = _vimNodeRect(current);
   if (currentRect == null) return false;
   _VimFocusTarget? currentTarget;
@@ -3851,15 +3913,37 @@ bool moveVimLineEdge(BuildContext context, {required bool last}) {
 /// controls that are visually between the current and requested targets.
 /// If there is no widget in the requested direction, wrap to the opposite
 /// edge so H/J/K/L never strand the user at a dead end.
-bool moveVimFocus(BuildContext context, TraversalDirection direction) {
+bool moveVimFocus(BuildContext context, TraversalDirection direction,
+    {KeyEvent? event}) {
   if (vimEditingText()) return false;
   final page = _vimFocusPage(context);
   if (page == null) return false;
   if (page.rows.isEmpty) return false;
+  final navigationContext =
+      FocusManager.instance.primaryFocus?.context ?? context;
+  if (event != null &&
+      VimInputModeScope.maybeOf(navigationContext)?.claimNavigation(event) ==
+          false) {
+    return true;
+  }
 
   final semanticTargets = <String, _VimFocusTarget>{};
   final rows = <List<VimPageCell>>[];
-  for (final row in page.rows) {
+  final workspace = const ['workspace-tabs', 'toolbar']
+      .contains(VimPageScope.maybeOf(navigationContext)?.pageId);
+  if (direction == TraversalDirection.down &&
+      VimPageScope.maybeOf(navigationContext)?.pageId == 'workspace-tabs') {
+    final open = _vimRootControls(page)
+        .where((target) => _vimRootControlRank(target) == 0)
+        .firstOrNull;
+    if (open != null) {
+      _requestVimFocus(open);
+      return true;
+    }
+  }
+  final inTabs =
+      VimPageScope.maybeOf(navigationContext)?.pageId == 'workspace-tabs';
+  for (final row in inTabs ? _vimWorkspaceRows(page) : page.rows) {
     final semanticRow = <VimPageCell>[];
     for (final target in row) {
       final id = _vimFocusTargetId(target);
@@ -3890,6 +3974,10 @@ bool moveVimFocus(BuildContext context, TraversalDirection direction) {
   final selected = navigator.selectedId;
   final target = selected == null ? null : semanticTargets[selected];
   if (target == null) return false;
+  if (workspace && target.plot != null) {
+    VimInputModeScope.maybeOf(navigationContext)
+        ?.setPlotSelectionLevel(VimPlotSelectionLevel.column);
+  }
   _requestVimFocus(target);
   return true;
 }
@@ -3982,21 +4070,8 @@ KeyEventResult handleVimDialogKey(
   if (handleVimPageScrollKey(navigationContext, event)) {
     return KeyEventResult.handled;
   }
-  final noModifier = !HardwareKeyboard.instance.isControlPressed &&
-      !HardwareKeyboard.instance.isAltPressed &&
-      !HardwareKeyboard.instance.isMetaPressed;
-  if (noModifier &&
-      (event.logicalKey == LogicalKeyboardKey.caret ||
-          event.logicalKey == LogicalKeyboardKey.dollar ||
-          (HardwareKeyboard.instance.isShiftPressed &&
-              (event.logicalKey == LogicalKeyboardKey.digit6 ||
-                  event.logicalKey == LogicalKeyboardKey.digit4)))) {
-    final lineEnd = event.logicalKey == LogicalKeyboardKey.dollar ||
-        (HardwareKeyboard.instance.isShiftPressed &&
-            event.logicalKey == LogicalKeyboardKey.digit4);
-    return moveVimLineEdge(navigationContext, last: lineEnd)
-        ? KeyEventResult.handled
-        : KeyEventResult.ignored;
+  if (handleVimLineEdgeKey(navigationContext, event)) {
+    return KeyEventResult.handled;
   }
   final direction = switch (event.logicalKey) {
     LogicalKeyboardKey.keyH ||
@@ -4025,7 +4100,7 @@ KeyEventResult handleVimDialogKey(
       return KeyEventResult.handled;
     }
   }
-  return moveVimFocus(navigationContext, direction)
+  return moveVimFocus(navigationContext, direction, event: event)
       ? KeyEventResult.handled
       : KeyEventResult.ignored;
 }

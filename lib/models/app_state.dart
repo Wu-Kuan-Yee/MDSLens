@@ -819,6 +819,39 @@ class AppState extends ChangeNotifier {
     if (hasActiveSession) await fetchLatestShot();
   }
 
+  void duplicateWorkspace() {
+    final state = _WorkspaceState(_nextWorkspaceId++)
+      ..columns = (jsonDecode(jsonEncode(_columns)) as List)
+          .map((column) => (column as List)
+              .map((panel) => Map<String, dynamic>.from(panel as Map))
+              .toList())
+          .toList()
+      ..shot = _shotText
+      ..displayedShot = _displayedShot
+      ..shotEdit = _shotCtrl.value
+      ..dataMode = _dataMode
+      ..interactionMode = _interactionMode;
+    _workspaces.insert(_workspaceIndex + 1, state);
+    selectWorkspace(_workspaceIndex + 1);
+    _rebuildPlotsFromColumns();
+    _markPlotLayoutChanged();
+    notifyListeners();
+  }
+
+  void moveWorkspace(int from, int to) {
+    if (from == to ||
+        from < 0 ||
+        to < 0 ||
+        from >= workspaceCount ||
+        to >= workspaceCount) {
+      return;
+    }
+    final active = _workspaces[_workspaceIndex];
+    _workspaces.insert(to, _workspaces.removeAt(from));
+    _workspaceIndex = _workspaces.indexOf(active);
+    notifyListeners();
+  }
+
   void closeWorkspace(int index) {
     if (index < 0 || index >= _workspaces.length) {
       return;
