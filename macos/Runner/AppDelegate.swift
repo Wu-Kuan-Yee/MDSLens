@@ -6,6 +6,7 @@ import Security
 @main
 class AppDelegate: FlutterAppDelegate {
   var themeChannel: FlutterMethodChannel?
+  var credentialsChannel: FlutterMethodChannel?
   var permissionsChannel: FlutterMethodChannel?
   var identityFileChannel: FlutterMethodChannel?
   var systemInfoChannel: FlutterMethodChannel?
@@ -59,6 +60,44 @@ class AppDelegate: FlutterAppDelegate {
     mainFlutterWindow?.makeKeyAndOrderFront(nil)
 
     guard let controller = mainFlutterWindow?.contentViewController as? FlutterViewController else { return }
+    let credentials = FlutterMethodChannel(
+      name: "mdslens/credentials", binaryMessenger: controller.engine.binaryMessenger)
+    credentialsChannel = credentials
+    let credentialQueue = DispatchQueue(label: "com.mdslens.credential-access")
+    credentials.setMethodCallHandler { call, result in
+      guard call.method == "read" || call.method == "authorizeRead",
+            let arguments = call.arguments as? [String: Any],
+            let key = arguments["key"] as? String,
+            ["mdslens.login.password", "mdslens.login.token", "mdslens.ssh.password"].contains(key) else {
+        result(FlutterMethodNotImplemented)
+        return
+      }
+      let authorize = call.method == "authorizeRead"
+      credentialQueue.async {
+        let query: [CFString: Any] = [
+          kSecClass: kSecClassGenericPassword,
+          kSecAttrAccount: key,
+          kSecAttrService: "com.mdslens.app.credentials",
+          kSecReturnData: true,
+          kSecMatchLimit: kSecMatchLimitOne,
+          kSecUseAuthenticationUI: authorize ? kSecUseAuthenticationUIAllow : kSecUseAuthenticationUIFail,
+        ]
+        var data: CFTypeRef?
+        let status = SecItemCopyMatching(query as CFDictionary, &data)
+        let value = (data as? Data).flatMap { String(data: $0, encoding: .utf8) }
+        DispatchQueue.main.async {
+          if status == errSecItemNotFound {
+            result(nil)
+          } else if status == errSecSuccess, let value = value {
+            result(value)
+          } else {
+            result(FlutterError(code: "credential_access_required",
+              message: "Saved credentials require Keychain authorization.",
+              details: status))
+          }
+        }
+      }
+    }
     let channel = FlutterMethodChannel(name: "mdslens/theme", binaryMessenger: controller.engine.binaryMessenger)
     themeChannel = channel
     channel.setMethodCallHandler { [weak self] (call, result) in

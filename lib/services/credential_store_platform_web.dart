@@ -10,6 +10,7 @@ class PlatformCredentialBackend {
   final Map<String, String> _sessionValues = <String, String>{};
 
   Future<String?> read(String key) async => _sessionValues[key];
+  Future<String?> authorizeRead(String key) => read(key);
 
   Future<void> write(String key, String value) async {
     _sessionValues[key] = value;

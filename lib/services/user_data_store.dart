@@ -132,22 +132,33 @@ class UserDataStore {
             .open(mode: FileMode.append);
         await lock.lock(FileLock.blockingExclusive);
         final file = File(_join(root.path, 'settings.toml'));
-        staging = await Directory(_join(root.path, '.settings-')).createTemp();
+        staging = await root.createTemp('.settings-');
         final temporary = File(_join(staging.path, 'settings.toml'));
         await temporary.writeAsString(
           encodeTomlDocument({'formatVersion': 1, ...settings}),
           flush: true,
         );
-        if (await file.exists()) await file.delete();
+        // rename replaces the destination atomically; deleting it first leaves
+        // other windows a gap in which they can read an empty settings store.
         await temporary.rename(file.path);
         completer.complete(true);
-      } catch (_) {
+      } catch (error) {
+        assert(() {
+          debugPrint('Settings write failed: $error');
+          return true;
+        }());
         completer.complete(false);
       } finally {
-        await lock?.close();
-        if (staging != null && await staging.exists()) {
-          await staging.delete(recursive: true);
-        }
+        // Cleanup errors must not poison the serialization chain and prevent
+        // every later settings save in this window from running.
+        try {
+          await lock?.close();
+        } catch (_) {}
+        try {
+          if (staging != null && await staging.exists()) {
+            await staging.delete(recursive: true);
+          }
+        } catch (_) {}
       }
     });
     return completer.future;

@@ -115,6 +115,21 @@ class SshDialog extends StatelessWidget {
               content: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
+                  if (app.sshCredentialAccessRequired)
+                    OutlinedButton.icon(
+                      icon: const Icon(Icons.lock_open_rounded),
+                      label: const Text('Unlock saved credentials'),
+                      onPressed: () async {
+                        try {
+                          await app.authorizeSavedCredentials(ssh: true);
+                          if (!ctx.mounted) return;
+                          passCtrl.text = app.sshPass;
+                          setState(() => result = '');
+                        } catch (failure) {
+                          if (ctx.mounted) setState(() => result = '$failure');
+                        }
+                      },
+                    ),
                   if (testing)
                     Semantics(
                       liveRegion: true,

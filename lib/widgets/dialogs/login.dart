@@ -78,6 +78,26 @@ class LoginDialog extends StatelessWidget {
             content: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
+                if (app.loginCredentialAccessRequired)
+                  OutlinedButton.icon(
+                    icon: const Icon(Icons.lock_open_rounded),
+                    label: const Text('Unlock saved credentials'),
+                    onPressed: () async {
+                      try {
+                        await app.authorizeSavedCredentials(ssh: false);
+                        if (!ctx.mounted) return;
+                        passCtrl.text = app.loginPass;
+                        setState(() {
+                          error = '';
+                          notice = app.hasActiveSession
+                              ? 'Signed in'
+                              : 'Not signed in';
+                        });
+                      } catch (failure) {
+                        if (ctx.mounted) setState(() => error = '$failure');
+                      }
+                    },
+                  ),
                 Row(
                   children: [
                     Icon(

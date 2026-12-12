@@ -23,6 +23,11 @@ bool allowShortcutWhileEditing(
 }) {
   if (command == MdsShortcutCommand.exitPoint) return true;
   if (command == MdsShortcutCommand.openFile ||
+      command == MdsShortcutCommand.newWorkspace ||
+      command == MdsShortcutCommand.closeWorkspace ||
+      command == MdsShortcutCommand.nextWorkspace ||
+      command == MdsShortcutCommand.previousWorkspace ||
+      command == MdsShortcutCommand.newWindow ||
       command == MdsShortcutCommand.openRecentFiles ||
       command == MdsShortcutCommand.openWebMenu ||
       command == MdsShortcutCommand.saveConfiguration ||

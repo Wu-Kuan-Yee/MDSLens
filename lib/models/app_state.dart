@@ -8,6 +8,7 @@ import 'package:flutter/foundation.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../services/credential_store.dart';
+import '../services/desktop_windows.dart';
 import '../services/keyboard_shortcuts.dart';
 import '../services/platform_file_dialog.dart';
 import '../services/network_permission_service.dart';
@@ -728,6 +729,7 @@ class AppState extends ChangeNotifier {
   int get activeWorkspaceId => _workspaces[_workspaceIndex].id;
   int get activeWorkspaceIndex => _workspaceIndex;
   int get workspaceCount => _workspaces.length;
+  int workspaceId(int index) => _workspaces[index].id;
   String workspaceTitle(int index) => index == _workspaceIndex
       ? (_displayedShot.isNotEmpty
           ? _displayedShot
@@ -763,6 +765,10 @@ class AppState extends ChangeNotifier {
     _invalidateFetchForSettingsChange();
     _captureWorkspace();
     _workspaceRevision++;
+    // A permission retry belongs to the operation in the outgoing tab. Never
+    // replay that operation against the newly selected workspace.
+    _lastNetworkRetry = null;
+    _networkPermissionFailureDetails = '';
     _workspaceIndex = index;
     final state = _workspaces[index];
     _restoringWorkspace = true;
@@ -814,7 +820,11 @@ class AppState extends ChangeNotifier {
   }
 
   void closeWorkspace(int index) {
-    if (index < 0 || index >= _workspaces.length || _workspaces.length == 1) {
+    if (index < 0 || index >= _workspaces.length) {
+      return;
+    }
+    if (_workspaces.length == 1) {
+      if (DesktopWindows.supported) unawaited(DesktopWindows.close());
       return;
     }
     if (index == _workspaceIndex) selectWorkspace(index == 0 ? 1 : index - 1);
@@ -1146,6 +1156,36 @@ class AppState extends ChangeNotifier {
 
   final UserDataStore _userDataStore;
   final CredentialStore _credentialStore;
+  final Set<String> _unavailableCredentials = {};
+  bool get loginCredentialAccessRequired =>
+      _unavailableCredentials.contains(_loginPasswordCredential) ||
+      _unavailableCredentials.contains(_authTokenCredential);
+  bool get sshCredentialAccessRequired =>
+      _unavailableCredentials.contains(_sshPasswordCredential);
+
+  Future<void> authorizeSavedCredentials({required bool ssh}) async {
+    final store = _credentialStore;
+    final keys = ssh
+        ? [_sshPasswordCredential]
+        : [_loginPasswordCredential, _authTokenCredential];
+    final restored = <String, String?>{};
+    for (final key in keys) {
+      restored[key] = store is AuthorizableCredentialStore
+          ? await (store as AuthorizableCredentialStore).authorizeRead(key)
+          : await store.read(key);
+    }
+    if (_disposed) return;
+    _unavailableCredentials.removeAll(keys);
+    if (ssh) {
+      _sshPass = restored[_sshPasswordCredential] ?? '';
+    } else {
+      _loginPass = restored[_loginPasswordCredential] ?? '';
+      _authToken = restored[_authTokenCredential] ?? '';
+      _loggedIn = _authToken.isNotEmpty && !_explicitlyLoggedOut;
+    }
+    notifyListeners();
+  }
+
   late final LanguageService languages;
 
   AppState({
@@ -1605,6 +1645,10 @@ class AppState extends ChangeNotifier {
   bool _rememberLogin = true;
   bool get rememberLogin => _rememberLogin;
   set rememberLogin(bool v) {
+    if (!v) {
+      _unavailableCredentials
+          .removeAll([_loginPasswordCredential, _authTokenCredential]);
+    }
     _sessionGeneration++;
     _rememberLogin = v;
     savePreferences();
@@ -2136,6 +2180,7 @@ class AppState extends ChangeNotifier {
   }
 
   void setLoginPass(String v) {
+    _unavailableCredentials.remove(_loginPasswordCredential);
     if (v == _loginPass) return;
     _sessionGeneration++;
     _loginPass = v;
@@ -2176,6 +2221,7 @@ class AppState extends ChangeNotifier {
   }
 
   void setSshPass(String v) {
+    _unavailableCredentials.remove(_sshPasswordCredential);
     if (v == _sshPass) return;
     _sessionGeneration++;
     _invalidateFetchForSettingsChange();
@@ -2220,6 +2266,8 @@ class AppState extends ChangeNotifier {
   }
 
   void logout() {
+    _unavailableCredentials
+        .removeAll([_loginPasswordCredential, _authTokenCredential]);
     _sessionGeneration++;
     _invalidateFetchForSettingsChange();
     _loggedIn = false;
@@ -2343,6 +2391,8 @@ class AppState extends ChangeNotifier {
       _loginApiUrl = apiUrl;
       _loginUser = user;
       _loginPass = password;
+      _unavailableCredentials
+          .removeAll([_loginPasswordCredential, _authTokenCredential]);
       _latestKnownShot = '';
       _loggedIn = true;
       _authToken = result.token;
@@ -2758,7 +2808,10 @@ class AppState extends ChangeNotifier {
     String? secureValue;
     try {
       secureValue = await _credentialStore.read(secureKey);
-    } catch (_) {}
+    } catch (_) {
+      _unavailableCredentials.add(secureKey);
+      return null;
+    }
     final plaintextValue = prefs.getString(plaintextKey);
     if (secureValue != null) return secureValue;
     if (plaintextValue == null) return null;
@@ -2772,6 +2825,9 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> _writeOrDeleteCredential(String key, String value) async {
+    // An unreadable saved secret is not an empty secret. Preserve it until
+    // explicit authorization, replacement login, or logout resolves access.
+    if (_unavailableCredentials.contains(key)) return;
     try {
       if (value.isEmpty) {
         await _credentialStore.delete(key);
@@ -3201,6 +3257,7 @@ class AppState extends ChangeNotifier {
   Future<void> restoreAllDefaults() async {
     await preferencesReady;
     if (_disposed) return;
+    _unavailableCredentials.clear();
 
     _workspaceRevision++;
     _workspaces
@@ -4801,7 +4858,11 @@ class AppState extends ChangeNotifier {
           notifyListeners();
         }
       }
-    } catch (_) {}
+    } catch (error) {
+      if (_isCurrentFetch(generation) && _isSignInRequired(error)) {
+        _expireApiSession(token);
+      }
+    }
   }
 
   Future<void> fetchLatestShot() async {

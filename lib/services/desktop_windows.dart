@@ -1,5 +1,7 @@
 import 'dart:io';
+import 'dart:ui' as ui;
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 
 class DesktopWindowLaunch {
   const DesktopWindowLaunch(
@@ -39,6 +41,12 @@ DesktopWindowLaunch desktopWindowLaunch({
 }
 
 class DesktopWindows {
+  static Future<void> close() async {
+    if (supported) {
+      await ServicesBinding.instance.exitApplication(ui.AppExitType.cancelable);
+    }
+  }
+
   static bool get supported =>
       !kIsWeb &&
       (defaultTargetPlatform == TargetPlatform.macOS ||

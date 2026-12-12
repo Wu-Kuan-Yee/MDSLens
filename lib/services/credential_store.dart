@@ -8,7 +8,12 @@ abstract interface class CredentialStore {
   Future<void> delete(String key);
 }
 
-class PlatformCredentialStore implements CredentialStore {
+abstract interface class AuthorizableCredentialStore {
+  Future<String?> authorizeRead(String key);
+}
+
+class PlatformCredentialStore
+    implements CredentialStore, AuthorizableCredentialStore {
   PlatformCredentialStore() : _storage = PlatformCredentialBackend();
 
   final PlatformCredentialBackend _storage;
@@ -21,6 +26,9 @@ class PlatformCredentialStore implements CredentialStore {
 
   @override
   Future<void> delete(String key) => _storage.delete(key);
+
+  @override
+  Future<String?> authorizeRead(String key) => _storage.authorizeRead(key);
 }
 
 class MemoryCredentialStore implements CredentialStore {
