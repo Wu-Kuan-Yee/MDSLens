@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import os
 import plistlib
+import re
 import shutil
 import subprocess
 import sys
@@ -29,6 +30,24 @@ from scripts.flat_toml import read_flat_toml, write_flat_toml  # noqa: E402
 
 
 class BuildAppTests(unittest.TestCase):
+    def test_windows_workflows_install_the_pinned_flutter_tag_from_source(self) -> None:
+        root = Path(__file__).resolve().parents[1]
+        for name in ("ci.yml", "release.yml"):
+            with self.subTest(workflow=name):
+                workflow = (root / ".github" / "workflows" / name).read_text(
+                    encoding="utf-8"
+                )
+                self.assertRegex(workflow, r"(?m)^  FLUTTER_VERSION: \d+\.\d+\.\d+$")
+                self.assertIn("flutter-version: ${{ env.FLUTTER_VERSION }}", workflow)
+                entries = re.findall(
+                    r"(?ms)^          - (?:os|arch):.*?(?=^          - |^    steps:)",
+                    workflow,
+                )
+                windows = [entry for entry in entries if "windows-" in entry]
+                self.assertEqual(len(windows), 2)
+                for entry in windows:
+                    self.assertRegex(entry, r"(?m)^            channel: main$")
+
     def test_macos_runtime_settings_disable_experimental_merged_threads(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             app = Path(temporary) / "MDSLens.app"

@@ -33,7 +33,7 @@ jobs:
         include:
           - arch: x64
             runner: windows-2025
-            channel: stable
+            channel: main
           - arch: arm64
             runner: windows-11-arm
             channel: main
@@ -42,6 +42,8 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
+          # Source installation avoids a dependency on unzip in Git Bash.
+          # The explicit version still pins both Windows hosts to a stable tag.
           channel: ${{ matrix.channel }}
           cache: true
       - uses: dtolnay/rust-toolchain@1.92.0

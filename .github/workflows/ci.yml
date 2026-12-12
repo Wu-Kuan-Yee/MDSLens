@@ -100,7 +100,7 @@ jobs:
             target: windows
             arch: x64
             python: python
-            channel: stable
+            channel: main
             artifact: windows-x64
             bundle: build/dist/mdslens-windows-x64.zip
           - os: windows-11-arm
@@ -115,9 +115,10 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
-          # Flutter does not publish every stable SDK archive for ARM64 hosts.
-          # The action's main-channel mode clones upstream and checks out this
-          # exact version tag, which is Flutter's documented ARM64 fallback.
+          # Windows uses a source checkout to avoid the archive installer's
+          # external unzip dependency. ARM64 also lacks some stable archives.
+          # main selects the install method; flutter-version still checks out
+          # the exact pinned stable tag, not Flutter's moving main revision.
           channel: ${{ matrix.channel }}
           cache: true
       - uses: dtolnay/rust-toolchain@1.92.0
