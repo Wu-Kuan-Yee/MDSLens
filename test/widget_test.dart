@@ -3220,8 +3220,9 @@ void main() {
         final sign = series.pointXAt(1) - series.pointXAt(0);
         for (var i = 0; i < spots.length; i++) {
           expect(spots[i].y, -spots[i].x);
-          if (i > 0)
+          if (i > 0) {
             expect((spots[i].x - spots[i - 1].x) * sign, greaterThan(0));
+          }
         }
       }
     }
