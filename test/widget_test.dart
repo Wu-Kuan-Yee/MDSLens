@@ -3094,6 +3094,8 @@ void main() {
 
     expect(rendered.minY, -42);
     expect(rendered.maxY, 999);
+    expect(rendered.spots, contains(FlSpot((1024 + 37) * .001, -42)));
+    expect(rendered.spots, contains(FlSpot((11 * 256 + 73) * .001, 999)));
   });
 
   test('Compact irregular waveform renders and interpolates without expansion',
@@ -3193,9 +3195,36 @@ void main() {
   });
 
   test('Plot point budget follows visible panel width', () {
-    expect(plotRenderPointBudget(100), 256);
-    expect(plotRenderPointBudget(400), 800);
-    expect(plotRenderPointBudget(2000), 2000);
+    expect(plotRenderPointBudget(100), 400);
+    expect(plotRenderPointBudget(400), 1600);
+    expect(plotRenderPointBudget(2000), 8000);
+    expect(plotRenderPointBudget(8000), 16384);
+  });
+
+  test('Decimated ramps never reverse or fabricate timestamps', () {
+    final points = List.generate(8000, (i) => [i.toDouble(), -i.toDouble()]);
+    final cache = PlotRenderCache();
+    for (final series in [
+      SeriesData(points: points),
+      SeriesData(
+          interleavedPoints:
+              Float64List.fromList(points.reversed.expand((p) => p).toList())),
+      SeriesData(
+          uniformY: Float32List.fromList(points.map((p) => p.last).toList()),
+          uniformStep: 1),
+    ]) {
+      for (final x in [0.0, 1.7, 145.8, 1600.0]) {
+        final spots =
+            cache.render(series, minX: x, maxX: x + 5300, maxPoints: 128).spots;
+        expect(spots.length, inInclusiveRange(2, 128));
+        final sign = series.pointXAt(1) - series.pointXAt(0);
+        for (var i = 0; i < spots.length; i++) {
+          expect(spots[i].y, -spots[i].x);
+          if (i > 0)
+            expect((spots[i].x - spots[i - 1].x) * sign, greaterThan(0));
+        }
+      }
+    }
   });
 
   test('Release versions are compared semantically', () {

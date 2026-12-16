@@ -489,11 +489,14 @@ class _PlotPanelState extends State<PlotPanel> {
     final app = context.read<AppState>();
     return ListenableBuilder(
       listenable: app.plotChanges(widget.plotIdx),
-      builder: (context, child) => _buildPlot(context, app),
+      builder: (context, child) => LayoutBuilder(
+          builder: (ctx, constraints) =>
+              _buildPlot(ctx, app, constraints.maxWidth)),
     );
   }
 
-  Widget _buildPlot(BuildContext context, AppState app) {
+  int _renderBudget = 2000;
+  Widget _buildPlot(BuildContext context, AppState app, double width) {
     if (widget.plotIdx >= app.plots.length) return const SizedBox();
     final plot = app.plots[widget.plotIdx];
     if (_lastResetId < 0) {
@@ -542,9 +545,9 @@ class _PlotPanelState extends State<PlotPanel> {
     final renderMaxX = customX
         ? (panel['xmax'] as num?)?.toDouble()
         : (_viewMaxX.isFinite ? _viewMaxX : null);
-    final approximatePanelWidth =
-        MediaQuery.sizeOf(context).width / math.max(1, app.columns.length);
-    final renderPointBudget = plotRenderPointBudget(approximatePanelWidth);
+    final pixels =
+        (width - _gridLeftInset(app)) * MediaQuery.devicePixelRatioOf(context);
+    final renderPointBudget = _renderBudget = plotRenderPointBudget(pixels);
     double? viewMinX, viewMaxX, viewMinY, viewMaxY;
     // Rate changes publish a lightweight loading frame before the request is
     // prepared. Do not rebuild every old chart in that frame: GTK/Skia can
@@ -1648,6 +1651,7 @@ class _PlotPanelState extends State<PlotPanel> {
       final spots = _renderCache
           .render(
             series!,
+            maxPoints: _renderBudget,
             minX: _viewMinX.isFinite ? _viewMinX : null,
             maxX: _viewMaxX.isFinite ? _viewMaxX : null,
           )

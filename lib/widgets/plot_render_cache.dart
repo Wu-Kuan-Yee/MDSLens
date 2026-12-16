@@ -4,9 +4,9 @@ import 'package:fl_chart/fl_chart.dart';
 
 import '../models/app_state.dart';
 
-int plotRenderPointBudget(double logicalWidth) {
-  if (!logicalWidth.isFinite || logicalWidth <= 0) return 256;
-  return (logicalWidth * 2).round().clamp(256, 2000);
+int plotRenderPointBudget(double pixels) {
+  if (!pixels.isFinite || pixels <= 0) return 256;
+  return pixels.ceil().clamp(64, 4096) * 4;
 }
 
 /// Immutable geometry derived from one waveform series for chart rendering.
@@ -81,23 +81,11 @@ class PlotRenderCache {
       return existing.renderData;
     }
 
-    final (int, int) visible;
-    final List<FlSpot> spots;
-    if (points?.isNotEmpty == true) {
-      visible = _visibleRange(points!, minX, maxX);
-      spots = _decimate(points, maxPoints, visible.$1, visible.$2);
-    } else if (interleaved?.isNotEmpty == true) {
-      visible = _visibleInterleavedRange(series, minX, maxX);
-      spots = _decimateInterleaved(
-        series,
-        maxPoints,
-        visible.$1,
-        visible.$2,
-      );
-    } else {
-      visible = _visibleUniformRange(series, minX, maxX);
-      spots = _decimateUniform(series, maxPoints, visible.$1, visible.$2);
-    }
+    final visible = identical(source, uniform)
+        ? _visibleUniformRange(series, minX, maxX)
+        : _visibleRange(series, minX, maxX);
+    final spots =
+        _envelope(series, maxPoints, visible.$1, visible.$2, minX, maxX);
     var renderedMinX = spots.first.x;
     var renderedMaxX = spots.first.x;
     var minY = spots.first.y;
@@ -128,7 +116,7 @@ class PlotRenderCache {
     return renderData;
   }
 
-  (int, int) _visibleInterleavedRange(
+  (int, int) _visibleRange(
     SeriesData series,
     double? minX,
     double? maxX,
@@ -170,49 +158,6 @@ class PlotRenderCache {
     return (start, (low + 1).clamp(start + 1, count));
   }
 
-  List<FlSpot> _decimateInterleaved(
-    SeriesData series,
-    int maxPoints,
-    int rangeStart,
-    int rangeEnd,
-  ) {
-    final count = rangeEnd - rangeStart;
-    if (count <= maxPoints) {
-      return List<FlSpot>.unmodifiable(
-        List<FlSpot>.generate(count, (offset) {
-          final index = rangeStart + offset;
-          return FlSpot(series.pointXAt(index), series.pointYAt(index));
-        }, growable: false),
-      );
-    }
-
-    final buckets = (maxPoints / 2).ceil().clamp(1, count);
-    final spots = <FlSpot>[];
-    for (var bucket = 0; bucket < buckets; bucket++) {
-      final start = rangeStart + bucket * count ~/ buckets;
-      final end = (rangeStart + (bucket + 1) * count ~/ buckets).clamp(
-        rangeStart,
-        rangeEnd,
-      );
-      if (start >= end) continue;
-      var minY = double.infinity;
-      var maxY = double.negativeInfinity;
-      for (var index = start; index < end; index++) {
-        final y = series.pointYAt(index);
-        if (y < minY) minY = y;
-        if (y > maxY) maxY = y;
-      }
-      final x = bucket == 0
-          ? series.pointXAt(rangeStart)
-          : bucket == buckets - 1
-              ? series.pointXAt(rangeEnd - 1)
-              : (series.pointXAt(start) + series.pointXAt(end - 1)) / 2;
-      spots.add(FlSpot(x, minY));
-      if (minY != maxY) spots.add(FlSpot(x, maxY));
-    }
-    return List<FlSpot>.unmodifiable(spots);
-  }
-
   (int, int) _visibleUniformRange(
     SeriesData series,
     double? minX,
@@ -228,6 +173,7 @@ class PlotRenderCache {
       return (0, count);
     }
     final step = series.uniformStep;
+    if (step == 0 || !step.isFinite) return (0, count);
     final first = ((minX - series.uniformStart) / step).floor();
     final last = ((maxX - series.uniformStart) / step).ceil();
     if (step > 0) {
@@ -242,175 +188,123 @@ class PlotRenderCache {
     );
   }
 
-  List<FlSpot> _decimateUniform(
-    SeriesData series,
-    int maxPoints,
-    int rangeStart,
-    int rangeEnd,
-  ) {
-    final values = series.uniformY!;
-    final count = rangeEnd - rangeStart;
-    double xAt(int index) => series.uniformStart + index * series.uniformStep;
-    if (count <= maxPoints) {
-      return List<FlSpot>.unmodifiable(
-        List<FlSpot>.generate(
-          count,
-          (offset) {
-            final index = rangeStart + offset;
-            return FlSpot(xAt(index), values[index]);
-          },
-          growable: false,
-        ),
-      );
-    }
-
-    final buckets = (maxPoints / 2).ceil().clamp(1, count);
-    final spots = <FlSpot>[];
-    for (var bucket = 0; bucket < buckets; bucket++) {
-      final start = rangeStart + bucket * count ~/ buckets;
-      final end = (rangeStart + (bucket + 1) * count ~/ buckets).clamp(
-        rangeStart,
-        rangeEnd,
-      );
-      if (start >= end) continue;
-      var minY = double.infinity;
-      var maxY = double.negativeInfinity;
-
-      void consider(double value) {
-        if (!value.isFinite) return;
-        if (value < minY) minY = value;
-        if (value > maxY) maxY = value;
-      }
-
-      final indexedMin = series.minYBlocks;
-      final indexedMax = series.maxYBlocks;
-      final blockSize = series.minMaxBlockSize;
-      var index = start;
-      if (indexedMin != null &&
-          indexedMax != null &&
-          indexedMin.length == indexedMax.length &&
-          blockSize > 0) {
-        // Scan only the two partial edge blocks and use the precomputed
-        // extrema for complete blocks. This keeps the first Full render from
-        // walking millions of samples on Flutter's UI isolate.
-        while (index < end && index % blockSize != 0) {
-          consider(values[index].toDouble());
-          index++;
-        }
-        while (index + blockSize <= end) {
-          final block = index ~/ blockSize;
-          if (block >= indexedMin.length) {
-            for (var offset = 0; offset < blockSize; offset++) {
-              consider(values[index + offset].toDouble());
-            }
-          } else {
-            consider(indexedMin[block].toDouble());
-            consider(indexedMax[block].toDouble());
-          }
-          index += blockSize;
-        }
-      }
-      while (index < end) {
-        consider(values[index].toDouble());
-        index++;
-      }
-      final x = bucket == 0
-          ? xAt(rangeStart)
-          : bucket == buckets - 1
-              ? xAt(rangeEnd - 1)
-              : (xAt(start) + xAt(end - 1)) / 2;
-      spots.add(FlSpot(x, minY));
-      if (minY != maxY) spots.add(FlSpot(x, maxY));
-    }
-    return List<FlSpot>.unmodifiable(spots);
-  }
-
   void retain(Iterable<SeriesData> activeSeries) {
     final active = HashSet<SeriesData>.identity()..addAll(activeSeries);
     _entries.removeWhere((series, _) => !active.contains(series));
   }
 
-  (int, int) _visibleRange(
-    List<List<double>> points,
-    double? minX,
-    double? maxX,
-  ) {
-    if (minX == null ||
-        maxX == null ||
-        !minX.isFinite ||
-        !maxX.isFinite ||
-        minX >= maxX ||
-        points.length < 2) {
-      return (0, points.length);
+  // Emit real samples in acquisition order, never synthetic vertical pairs.
+  List<FlSpot> _envelope(SeriesData s, int budget, int start, int end,
+      double? minX, double? maxX) {
+    final count = end - start;
+    final values = s.uniformY;
+    final uniform = values != null &&
+        s.points?.isNotEmpty != true &&
+        s.interleavedPoints?.isNotEmpty != true;
+    FlSpot spot(int i) => FlSpot(s.pointXAt(i), s.pointYAt(i));
+    if (count <= budget || count <= 4) {
+      return List.unmodifiable(List.generate(count, (i) => spot(start + i)));
     }
-    final ascending = points.first[0] <= points.last[0];
-    bool before(double value) => ascending ? value < minX : value > maxX;
-    bool through(double value) => ascending ? value <= maxX : value >= minX;
-
-    var low = 0;
-    var high = points.length;
-    while (low < high) {
-      final middle = (low + high) ~/ 2;
-      if (before(points[middle][0])) {
-        low = middle + 1;
-      } else {
-        high = middle;
-      }
-    }
-    final start = (low - 1).clamp(0, points.length - 1);
-    low = start;
-    high = points.length;
-    while (low < high) {
-      final middle = (low + high) ~/ 2;
-      if (through(points[middle][0])) {
-        low = middle + 1;
-      } else {
-        high = middle;
-      }
-    }
-    final end = (low + 1).clamp(start + 1, points.length);
-    return (start, end);
-  }
-
-  List<FlSpot> _decimate(
-    List<List<double>> points,
-    int maxPoints,
-    int rangeStart,
-    int rangeEnd,
-  ) {
-    final count = rangeEnd - rangeStart;
-    if (count <= maxPoints) {
-      return List<FlSpot>.unmodifiable(
-        points
-            .getRange(rangeStart, rangeEnd)
-            .map((point) => FlSpot(point[0], point[1])),
-      );
-    }
-
-    final buckets = (maxPoints / 2).ceil().clamp(1, count);
+    final columns = (budget ~/ 4).clamp(1, count);
+    final firstX = s.pointXAt(start);
+    final lastX = s.pointXAt(end - 1);
+    final ascending = firstX <= lastX;
+    final bounded = minX != null &&
+        maxX != null &&
+        minX.isFinite &&
+        maxX.isFinite &&
+        minX < maxX;
+    final left = bounded ? (ascending ? minX : maxX) : firstX;
+    final right = bounded ? (ascending ? maxX : minX) : lastX;
+    final dx = (right - left) / columns;
     final spots = <FlSpot>[];
-    for (var bucket = 0; bucket < buckets; bucket++) {
-      final start = rangeStart + bucket * count ~/ buckets;
-      final end = (rangeStart + (bucket + 1) * count ~/ buckets).clamp(
-        rangeStart,
-        rangeEnd,
-      );
-      if (start >= end) continue;
-
-      var minY = double.infinity;
-      var maxY = double.negativeInfinity;
-      for (var i = start; i < end; i++) {
-        if (points[i][1] < minY) minY = points[i][1];
-        if (points[i][1] > maxY) maxY = points[i][1];
+    final mins = s.minYBlocks;
+    final maxs = s.maxYBlocks;
+    final block = s.minMaxBlockSize;
+    final indexed = uniform &&
+        block > 0 &&
+        mins != null &&
+        maxs != null &&
+        mins.length == maxs.length;
+    var begin = start;
+    for (var col = 1; col <= columns && begin < end; col++) {
+      var stop = end;
+      if (col != columns && dx.isFinite && dx != 0) {
+        final edge = left + col * dx;
+        if (uniform && s.uniformStep != 0) {
+          stop = ((edge - s.uniformStart) / s.uniformStep)
+              .ceil()
+              .clamp(begin, end);
+        } else {
+          var low = begin;
+          while (low < stop) {
+            final mid = (low + stop) ~/ 2;
+            final x = s.pointXAt(mid);
+            if (ascending ? x < edge : x > edge) {
+              low = mid + 1;
+            } else {
+              stop = mid;
+            }
+          }
+        }
       }
-      final x = bucket == 0
-          ? points[rangeStart][0]
-          : bucket == buckets - 1
-              ? points[rangeEnd - 1][0]
-              : (points[start][0] + points[end - 1][0]) / 2;
-      spots.add(FlSpot(x, minY));
-      if (minY != maxY) spots.add(FlSpot(x, maxY));
+      if (stop <= begin) continue;
+      var lo = -1, hi = -1;
+      var lowY = double.infinity, highY = double.negativeInfinity;
+      var i = begin;
+      // Rust stores values, not indices. Resolve only the winning blocks.
+      var lowBlock = false, highBlock = false;
+      while (i < stop) {
+        final whole = indexed &&
+            i + block <= stop &&
+            i % block == 0 &&
+            i ~/ block < mins.length;
+        final y = whole
+            ? mins[i ~/ block]
+            : uniform
+                ? values[i]
+                : s.pointYAt(i);
+        final z = whole ? maxs[i ~/ block] : y;
+        if (y.isFinite && y < lowY) {
+          lowY = y;
+          lo = i;
+          lowBlock = whole;
+        }
+        if (z.isFinite && z > highY) {
+          highY = z;
+          hi = i;
+          highBlock = whole;
+        }
+        i += whole ? block : 1;
+      }
+      if (lowBlock) {
+        final limit = lo + block;
+        while (lo + 1 < limit && values![lo] != lowY) {
+          lo++;
+        }
+      }
+      if (highBlock) {
+        final limit = hi + block;
+        while (hi + 1 < limit && values![hi] != highY) {
+          hi++;
+        }
+      }
+      if (lo > hi) {
+        final swap = lo;
+        lo = hi;
+        hi = swap;
+      }
+      void emit(int index) {
+        final point = spot(index);
+        if (point.x.isFinite && point.y.isFinite) spots.add(point);
+      }
+
+      emit(begin);
+      if (lo > begin && lo < stop - 1) emit(lo);
+      if (hi > begin && hi != lo && hi < stop - 1) emit(hi);
+      if (stop > begin + 1) emit(stop - 1);
+      begin = stop;
     }
-    return List<FlSpot>.unmodifiable(spots);
+    return List.unmodifiable(spots.isEmpty ? [spot(start)] : spots);
   }
 }
