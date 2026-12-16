@@ -507,7 +507,7 @@ class _MainPageState extends State<MainPage> {
         unawaited(app.addWorkspace());
         break;
       case MdsShortcutCommand.closeWorkspace:
-        app.closeWorkspace(app.activeWorkspaceIndex);
+        unawaited(requestTabClose(context, app, app.activeWorkspaceIndex));
         break;
       case MdsShortcutCommand.duplicateWorkspace:
         app.duplicateWorkspace();

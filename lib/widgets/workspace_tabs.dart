@@ -9,6 +9,44 @@ import '../services/desktop_windows.dart';
 import 'vim_focus.dart';
 import 'dialogs/keyboard_safe_dialog.dart';
 
+Future<void> requestTabClose(BuildContext context, AppState app, int index,
+    {Set<int>? selected}) async {
+  final ids = selected ?? {app.workspaceId(index)};
+  final exiting = DesktopWindows.supported && ids.length == app.workspaceCount;
+  if (exiting || ids.length > 1) {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => KeyboardSafeDialog(
+        title: Text(app.tr(exiting ? 'Exit MDSLens?' : 'Close selected tabs')),
+        content: Text(app.tr(exiting
+            ? 'Closing all tabs will exit MDSLens. Continue?'
+            : 'Close all selected tabs?')),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: Text(app.tr('Cancel'))),
+          FilledButton(
+              onPressed: () => Navigator.pop(dialogContext, true),
+              child: Text(app.tr(exiting ? 'Exit' : 'Close'))),
+        ],
+      ),
+    );
+    if (!context.mounted || confirmed != true) return;
+  }
+  if (exiting) {
+    if (app.workspaceCount != ids.length ||
+        !ids.containsAll(List.generate(app.workspaceCount, app.workspaceId))) {
+      return;
+    }
+    await app.savePreferences();
+    if (context.mounted) await DesktopWindows.close();
+    return;
+  }
+  for (var i = app.workspaceCount - 1; i >= 0 && app.workspaceCount > 1; i--) {
+    if (ids.contains(app.workspaceId(i))) app.closeWorkspace(i);
+  }
+}
+
 class WorkspaceTabs extends StatefulWidget {
   const WorkspaceTabs({super.key});
 
@@ -139,12 +177,14 @@ class _WorkspaceTabsState extends State<WorkspaceTabs>
                               DesktopWindows.supported)
                             _WorkspaceControl(
                               debugLabel: 'workspace-close-$index',
-                              onActivate: () => app.closeWorkspace(index),
+                              onActivate: () =>
+                                  requestTabClose(context, app, index),
                               child: IconButton(
                                 key: ValueKey('workspace-close-$index'),
                                 tooltip: tooltip('Close tab',
                                     MdsShortcutCommand.closeWorkspace),
-                                onPressed: () => app.closeWorkspace(index),
+                                onPressed: () =>
+                                    requestTabClose(context, app, index),
                                 icon: const Icon(Icons.close_rounded, size: 18),
                               ),
                             ),
@@ -218,33 +258,9 @@ class _WorkspaceTabsState extends State<WorkspaceTabs>
     _moveController.forward(from: 0);
   }
 
-  Future<void> _closeSelected(AppState app) async {
-    final ids = Set<int>.of(_selected);
-    if (ids.length > 1) {
-      final confirmed = await showDialog<bool>(
-        context: context,
-        builder: (dialogContext) => KeyboardSafeDialog(
-          title: Text(app.tr('Close selected tabs')),
-          content: Text(app.tr('Close all selected tabs?')),
-          actions: [
-            TextButton(
-                onPressed: () => Navigator.pop(dialogContext, false),
-                child: Text(app.tr('Cancel'))),
-            FilledButton(
-                onPressed: () => Navigator.pop(dialogContext, true),
-                child: Text(app.tr('Close'))),
-          ],
-        ),
-      );
-      if (!mounted || confirmed != true) return;
-    }
-    for (var i = app.workspaceCount - 1; i >= 0; i--) {
-      if (ids.contains(app.workspaceId(i))) {
-        app.closeWorkspace(i);
-      }
-    }
-    setState(_selected.clear);
-  }
+  Future<void> _closeSelected(AppState app) =>
+      requestTabClose(context, app, app.activeWorkspaceIndex,
+          selected: Set<int>.of(_selected));
 
   Future<void> _openWindow(AppState app) async {
     try {

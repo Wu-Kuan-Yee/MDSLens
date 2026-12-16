@@ -12,6 +12,21 @@ import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
+  testWidgets('Cancelling last tab close keeps the workspace', (tester) async {
+    final app = AppState();
+    await app.preferencesReady;
+    addTearDown(app.dispose);
+    await tester.pumpWidget(ChangeNotifierProvider.value(
+        value: app, child: MDSLensApp(automaticUpdateChecker: (_) async {})));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('workspace-close-0')));
+    await tester.pumpAndSettle();
+    expect(find.text('Exit MDSLens?'), findsOneWidget);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(app.workspaceCount, 1);
+    expect(find.text('Exit MDSLens?'), findsNothing);
+  }, variant: TargetPlatformVariant.desktop());
   testWidgets('Workspace duplication, keyboard reordering and multi-selection',
       (tester) async {
     final app = AppState();
